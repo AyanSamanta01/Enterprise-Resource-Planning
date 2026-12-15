@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,6 +8,7 @@ import { env } from '../src/config/env';
 import { EmailVerificationTokenModel } from '../src/models/EmailVerificationToken';
 import { RefreshTokenModel } from '../src/models/RefreshToken';
 import { UserModel } from '../src/models/User';
+import { Role } from '../src/types/enums';
 
 const app = createApp();
 const hasConfiguredMongo =
@@ -59,18 +61,55 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
   });
 
   describe.skipIf(!hasConfiguredMongo)('Live MongoDB Atlas Integration', () => {
+    const testRunId = Date.now();
+    const adminEmail = `test-admin-${testRunId}@erp.local`;
+    const viewerEmail = `test-viewer-${testRunId}@erp.local`;
+    const adminPass = 'AdminTest@123';
+    const viewerPass = 'ViewerTest@123';
+    let testUserIds: string[] = [];
+
     beforeAll(async () => {
       await connectDatabase();
+      const [adminHash, viewerHash] = await Promise.all([
+        bcrypt.hash(adminPass, 10),
+        bcrypt.hash(viewerPass, 10),
+      ]);
+      const verifiedAt = new Date();
+      const [adminDoc, viewerDoc] = await UserModel.insertMany([
+        {
+          name: 'Integration Test Admin',
+          email: adminEmail,
+          passwordHash: adminHash,
+          role: Role.ADMIN,
+          isActive: true,
+          isEmailVerified: true,
+          emailVerifiedAt: verifiedAt,
+        },
+        {
+          name: 'Integration Test Viewer',
+          email: viewerEmail,
+          passwordHash: viewerHash,
+          role: Role.VIEWER,
+          isActive: true,
+          isEmailVerified: true,
+          emailVerifiedAt: verifiedAt,
+        },
+      ]);
+      testUserIds = [String(adminDoc._id), String(viewerDoc._id)];
     });
 
     afterAll(async () => {
+      if (testUserIds.length > 0) {
+        await RefreshTokenModel.deleteMany({ userId: { $in: testUserIds } });
+        await UserModel.deleteMany({ _id: { $in: testUserIds } });
+      }
       await disconnectDatabase();
     });
 
     it('enforces RBAC 403 for VIEWER attempting to create products or read audit logs', async () => {
       const loginRes = await request(app)
         .post('/api/v1/auth/login')
-        .send({ email: 'viewer@erp.local', password: 'Viewer@123' });
+        .send({ email: viewerEmail, password: viewerPass });
 
       expect(loginRes.status).toBe(200);
       const viewerToken = loginRes.body.data.tokens.accessToken;
@@ -104,7 +143,7 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
 
       const loginRes = await request(app)
         .post('/api/v1/auth/login')
-        .send({ email: 'admin@erp.local', password: 'Admin@123' });
+        .send({ email: adminEmail, password: adminPass });
       expect(loginRes.status).toBe(200);
       const { accessToken, refreshToken } = loginRes.body.data.tokens;
 
@@ -136,7 +175,7 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
     it('executes full product, supplier, ACID inventory movement/reservation, price, forecast, and CSV report flows', async () => {
       const loginRes = await request(app)
         .post('/api/v1/auth/login')
-        .send({ email: 'admin@erp.local', password: 'Admin@123' });
+        .send({ email: adminEmail, password: adminPass });
       expect(loginRes.status).toBe(200);
       const adminToken = loginRes.body.data.tokens.accessToken;
       const authHeader = { Authorization: `Bearer ${adminToken}` };

@@ -2,6 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import axios from 'axios';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Lock,
@@ -48,6 +49,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
   const [registeredNotice, setRegisteredNotice] = useState<{
     email: string;
     message: string;
+    emailSent: boolean;
   } | null>(null);
   const [resending, setResending] = useState(false);
   const [resendStatus, setResendStatus] = useState<string | null>(null);
@@ -90,7 +92,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
     setResendStatus(null);
     try {
       const res = await registerUser(values.name, values.email, values.password, values.role);
-      setRegisteredNotice({ email: res.email, message: res.message });
+      setRegisteredNotice({ email: res.email, message: res.message, emailSent: res.emailSent });
       registerForm.reset({ name: '', email: '', password: '', role: 'VIEWER' });
     } catch (err) {
       setRegisterError(extractErrorMessage(err));
@@ -261,12 +263,32 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
       )}
 
       {registeredNotice ? (
-        <div className="space-y-4 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-5 text-center backdrop-blur-md">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-500/20 text-emerald-300">
-            <MailCheck className="h-6 w-6" />
+        <div
+          className={`space-y-4 rounded-2xl border p-5 text-center backdrop-blur-md ${
+            registeredNotice.emailSent
+              ? 'border-emerald-400/30 bg-emerald-500/10'
+              : 'border-amber-400/35 bg-amber-500/10'
+          }`}
+        >
+          <div
+            className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full border ${
+              registeredNotice.emailSent
+                ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-300'
+                : 'border-amber-400/40 bg-amber-500/20 text-amber-300'
+            }`}
+          >
+            {registeredNotice.emailSent ? (
+              <MailCheck className="h-6 w-6" />
+            ) : (
+              <AlertTriangle className="h-6 w-6" />
+            )}
           </div>
           <div className="space-y-1">
-            <h3 className="text-base font-bold text-white">Check Your Gmail Inbox</h3>
+            <h3 className="text-base font-bold text-white">
+              {registeredNotice.emailSent
+                ? 'Check Your Gmail Inbox'
+                : 'Account Created — Email Not Delivered'}
+            </h3>
             <p className="text-xs leading-relaxed text-slate-200/85">
               {registeredNotice.message}
             </p>

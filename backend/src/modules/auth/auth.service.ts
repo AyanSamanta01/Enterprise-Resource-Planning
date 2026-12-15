@@ -70,6 +70,11 @@ export const authService = {
   ) {
     const existing = await UserModel.findOne({ email: input.email }).lean();
     if (existing) {
+      if (!existing.isEmailVerified) {
+        throw ApiError.conflict(
+          'This email is already registered and awaiting verification. Please check your Gmail or click Resend Verification Email.'
+        );
+      }
       throw ApiError.conflict('An account with this email already exists');
     }
 
@@ -144,7 +149,7 @@ export const authService = {
       emailSent: mailResult.sent,
       message: mailResult.sent
         ? `Welcome email sent to ${createdUser.email}. Please verify your email before signing in.`
-        : 'Account created. Please verify your email address before signing in.',
+        : `Account created, but email delivery failed (${mailResult.error ?? 'SMTP unavailable'}). Free cloud hosts often block SMTP ports 465/587.`,
     };
   },
 
@@ -244,7 +249,7 @@ export const authService = {
     });
 
     const verifyUrl = `${env.FRONTEND_URL.replace(/\/$/, '')}/verify-email?token=${rawVerifyToken}`;
-    await sendWelcomeVerificationEmail({
+    const mailResult = await sendWelcomeVerificationEmail({
       to: user.email,
       name: user.name,
       role: user.role,
@@ -252,9 +257,10 @@ export const authService = {
     });
 
     return {
-      sent: true,
-      message:
-        'If an unverified account exists for this email, a fresh verification link has been sent.',
+      sent: mailResult.sent,
+      message: mailResult.sent
+        ? 'A fresh verification link has been sent. Check your inbox (and spam folder).'
+        : `Could not deliver verification email (${mailResult.error || 'mail server unreachable'}). Note: free cloud hosts like Render block outbound SMTP ports 465/587 unless an HTTPS email API (RESEND_API_KEY) is configured.`,
     };
   },
 

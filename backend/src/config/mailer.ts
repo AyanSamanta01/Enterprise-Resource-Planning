@@ -8,6 +8,10 @@ export function isSmtpConfigured(): boolean {
   return Boolean(env.SMTP_USER.trim() && env.SMTP_PASS.trim());
 }
 
+export function isResendConfigured(): boolean {
+  return Boolean(env.RESEND_API_KEY.trim());
+}
+
 function getTransporter(): Transporter | null {
   if (!isSmtpConfigured()) {
     return null;
@@ -17,6 +21,9 @@ function getTransporter(): Transporter | null {
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       secure: env.SMTP_PORT === 465,
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 8000,
       auth: {
         user: env.SMTP_USER.trim(),
         pass: env.SMTP_PASS.replace(/\s+/g, ''),
@@ -40,12 +47,6 @@ export async function sendWelcomeVerificationEmail(params: {
   verifyUrl: string;
 }): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
   if (env.NODE_ENV === 'test') {
-    return { sent: false, skipped: true };
-  }
-
-  const client = getTransporter();
-  if (!client) {
-    logger.warn('SMTP credentials missing; skipped welcome email', { to: params.to });
     return { sent: false, skipped: true };
   }
 
@@ -92,6 +93,59 @@ export async function sendWelcomeVerificationEmail(params: {
       </p>
     </div>
   </div>`;
+
+  if (isResendConfigured()) {
+    try {
+      const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY.trim()}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: env.SMTP_FROM || 'PulseERP <onboarding@resend.dev>',
+          to: [params.to],
+          subject,
+          text,
+          html,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (response.ok) {
+        const data = (await response.json()) as { id?: string };
+        logger.info('Welcome verification email sent via Resend HTTPS API', {
+          to: params.to,
+          id: data.id,
+        });
+        return { sent: true };
+      }
+
+      const errorText = await response.text();
+      logger.warn('Resend API failed; falling back to SMTP if configured', {
+        status: response.status,
+        error: errorText,
+      });
+      if (!isSmtpConfigured()) {
+        return { sent: false, error: `Resend HTTP ${response.status}: ${errorText}` };
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      logger.warn('Resend request failed; falling back to SMTP if configured', {
+        to: params.to,
+        error: message,
+      });
+      if (!isSmtpConfigured()) {
+        return { sent: false, error: message };
+      }
+    }
+  }
+
+  const client = getTransporter();
+  if (!client) {
+    logger.warn('SMTP credentials missing; skipped welcome email', { to: params.to });
+    return { sent: false, skipped: true };
+  }
 
   try {
     const info = await client.sendMail({
