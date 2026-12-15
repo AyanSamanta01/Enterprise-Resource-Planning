@@ -30,6 +30,8 @@ const envSchema = z.object({
   RESEND_FROM: z.string().optional().default('PulseERP <onboarding@resend.dev>'),
   BREVO_API_KEY: z.string().optional().default(''),
   BREVO_FROM: z.string().optional().default(''),
+  GMAIL_WEBHOOK_URL: z.string().optional().default(''),
+  GMAIL_WEBHOOK_SECRET: z.string().optional().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);

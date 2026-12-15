@@ -16,6 +16,10 @@ export function isBrevoConfigured(): boolean {
   return Boolean(env.BREVO_API_KEY.trim());
 }
 
+export function isGmailWebhookConfigured(): boolean {
+  return Boolean(env.GMAIL_WEBHOOK_URL.trim());
+}
+
 function parseSenderAddress(raw: string, fallbackName = 'PulseERP'): { name: string; email: string } {
   const trimmed = raw.trim();
   const match = trimmed.match(/^(.*?)\s*<([^>]+)>$/);
@@ -111,6 +115,58 @@ export async function sendWelcomeVerificationEmail(params: {
   </div>`;
 
   const providerErrors: string[] = [];
+
+  if (isGmailWebhookConfigured()) {
+    try {
+      const response = await fetch(env.GMAIL_WEBHOOK_URL.trim(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secret: env.GMAIL_WEBHOOK_SECRET.trim(),
+          to: params.to,
+          subject,
+          text,
+          html,
+          senderName: 'PulseERP',
+        }),
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000),
+      });
+
+      const bodyText = await response.text();
+      if (response.ok) {
+        let parsed: { sent?: boolean; error?: string } | null = null;
+        try {
+          parsed = JSON.parse(bodyText) as { sent?: boolean; error?: string };
+        } catch {
+          parsed = null;
+        }
+        if (parsed?.sent) {
+          logger.info('Welcome verification email sent via Gmail Apps Script', { to: params.to });
+          return { sent: true };
+        }
+        const scriptErr = parsed?.error || `Unexpected Apps Script response (HTTP ${response.status})`;
+        providerErrors.push(`Gmail Webhook: ${scriptErr}`);
+        logger.warn('Gmail Apps Script returned error; falling back to next provider', {
+          to: params.to,
+          error: scriptErr,
+        });
+      } else {
+        providerErrors.push(`Gmail Webhook HTTP ${response.status}`);
+        logger.warn('Gmail Apps Script failed; falling back to next provider', {
+          status: response.status,
+          body: bodyText.slice(0, 200),
+        });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      providerErrors.push(`Gmail Webhook error: ${message}`);
+      logger.warn('Gmail Apps Script request failed; falling back to next provider', {
+        to: params.to,
+        error: message,
+      });
+    }
+  }
 
   if (isBrevoConfigured()) {
     const rawSender =
