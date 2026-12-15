@@ -94,6 +94,8 @@ export async function sendWelcomeVerificationEmail(params: {
     </div>
   </div>`;
 
+  let resendError: string | undefined;
+
   if (isResendConfigured()) {
     try {
       const response = await fetch('https://api.resend.com/emails', {
@@ -103,7 +105,7 @@ export async function sendWelcomeVerificationEmail(params: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          from: env.SMTP_FROM || 'PulseERP <onboarding@resend.dev>',
+          from: env.RESEND_FROM || 'PulseERP <onboarding@resend.dev>',
           to: [params.to],
           subject,
           text,
@@ -122,21 +124,23 @@ export async function sendWelcomeVerificationEmail(params: {
       }
 
       const errorText = await response.text();
+      resendError = `Resend HTTP ${response.status}: ${errorText}`;
       logger.warn('Resend API failed; falling back to SMTP if configured', {
         status: response.status,
         error: errorText,
       });
       if (!isSmtpConfigured()) {
-        return { sent: false, error: `Resend HTTP ${response.status}: ${errorText}` };
+        return { sent: false, error: resendError };
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      resendError = `Resend error: ${message}`;
       logger.warn('Resend request failed; falling back to SMTP if configured', {
         to: params.to,
         error: message,
       });
       if (!isSmtpConfigured()) {
-        return { sent: false, error: message };
+        return { sent: false, error: resendError };
       }
     }
   }
@@ -166,7 +170,10 @@ export async function sendWelcomeVerificationEmail(params: {
       to: params.to,
       error: message,
     });
-    return { sent: false, error: message };
+    return {
+      sent: false,
+      error: resendError ? `${resendError}; SMTP fallback failed: ${message}` : message,
+    };
   }
 }
 
