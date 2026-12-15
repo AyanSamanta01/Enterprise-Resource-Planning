@@ -15,6 +15,17 @@ const hasConfiguredMongo =
   !env.MONGODB_URI.includes('<cluster>');
 
 describe('ERP Backend API Integration (Express + Mongoose)', () => {
+  it('allows CORS preflight from project Vercel deployment origins', async () => {
+    const res = await request(app)
+      .options('/api/v1/auth/login')
+      .set('Origin', 'https://enterprise-resource-planning-frontend-gf3mhsm9t.vercel.app')
+      .set('Access-Control-Request-Method', 'POST');
+    expect(res.status).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe(
+      'https://enterprise-resource-planning-frontend-gf3mhsm9t.vercel.app'
+    );
+  });
+
   it('serves OpenAPI specification and attaches X-Request-Id header', async () => {
     const res = await request(app).get('/api/v1/openapi.json');
     expect(res.status).toBe(200);

@@ -26,9 +26,27 @@ export function createApp() {
   const app = express();
 
   app.use(helmet());
+  const configuredOrigins = env.CORS_ORIGIN.split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  const projectVercelPattern = /^https:\/\/enterprise-resource-planning-[a-z0-9-]+\.vercel\.app$/;
+
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(',').map((s) => s.trim().replace(/\/+$/, '')),
+      origin(origin, callback) {
+        if (!origin) {
+          return callback(null, true);
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        if (
+          configuredOrigins.includes('*') ||
+          configuredOrigins.includes(normalized) ||
+          projectVercelPattern.test(normalized)
+        ) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       credentials: true,
     })
   );
