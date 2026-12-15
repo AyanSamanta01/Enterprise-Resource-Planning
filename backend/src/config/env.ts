@@ -28,6 +28,8 @@ const envSchema = z.object({
   SMTP_FROM: z.string().optional().default('PulseERP <noreply@erp.local>'),
   RESEND_API_KEY: z.string().optional().default(''),
   RESEND_FROM: z.string().optional().default('PulseERP <onboarding@resend.dev>'),
+  BREVO_API_KEY: z.string().optional().default(''),
+  BREVO_FROM: z.string().optional().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);
