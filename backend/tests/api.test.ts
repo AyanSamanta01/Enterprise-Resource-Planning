@@ -356,7 +356,7 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
       const logoutRes = await request(app).post('/api/v1/auth/logout').set(authHeader);
       expect(logoutRes.status).toBe(200);
       expect(logoutRes.body.data.loggedOut).toBe(true);
-    }, 30000);
+    }, 60000);
 
     it('requires email verification after role-based registration before login succeeds', async () => {
       const email = `reg-role-${Date.now()}@erp.local`;

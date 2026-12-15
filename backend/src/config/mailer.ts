@@ -8,28 +8,8 @@ export function isSmtpConfigured(): boolean {
   return Boolean(env.SMTP_USER.trim() && env.SMTP_PASS.trim());
 }
 
-export function isResendConfigured(): boolean {
-  return Boolean(env.RESEND_API_KEY.trim());
-}
-
-export function isBrevoConfigured(): boolean {
-  return Boolean(env.BREVO_API_KEY.trim());
-}
-
 export function isGmailWebhookConfigured(): boolean {
   return Boolean(env.GMAIL_WEBHOOK_URL.trim());
-}
-
-function parseSenderAddress(raw: string, fallbackName = 'PulseERP'): { name: string; email: string } {
-  const trimmed = raw.trim();
-  const match = trimmed.match(/^(.*?)\s*<([^>]+)>$/);
-  if (match) {
-    return {
-      name: match[1].replace(/^["']|["']$/g, '').trim() || fallbackName,
-      email: match[2].trim(),
-    };
-  }
-  return { name: fallbackName, email: trimmed };
 }
 
 function getTransporter(): Transporter | null {
@@ -162,97 +142,6 @@ export async function sendWelcomeVerificationEmail(params: {
       const message = err instanceof Error ? err.message : String(err);
       providerErrors.push(`Gmail Webhook error: ${message}`);
       logger.warn('Gmail Apps Script request failed; falling back to next provider', {
-        to: params.to,
-        error: message,
-      });
-    }
-  }
-
-  if (isBrevoConfigured()) {
-    const rawSender =
-      env.BREVO_FROM.trim() || env.SMTP_FROM.trim() || env.SMTP_USER.trim() || 'PulseERP <noreply@erp.local>';
-    const sender = parseSenderAddress(rawSender);
-    try {
-      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'api-key': env.BREVO_API_KEY.trim(),
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          sender,
-          to: [{ email: params.to, name: params.name }],
-          subject,
-          textContent: text,
-          htmlContent: html,
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-
-      if (response.ok) {
-        const data = (await response.json()) as { messageId?: string };
-        logger.info('Welcome verification email sent via Brevo HTTPS API', {
-          to: params.to,
-          messageId: data.messageId,
-        });
-        return { sent: true };
-      }
-
-      const errorText = await response.text();
-      const brevoErr = `Brevo HTTP ${response.status}: ${errorText}`;
-      providerErrors.push(brevoErr);
-      logger.warn('Brevo API failed; falling back to next provider if configured', {
-        status: response.status,
-        error: errorText,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      providerErrors.push(`Brevo error: ${message}`);
-      logger.warn('Brevo request failed; falling back to next provider if configured', {
-        to: params.to,
-        error: message,
-      });
-    }
-  }
-
-  if (isResendConfigured()) {
-    try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${env.RESEND_API_KEY.trim()}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: env.RESEND_FROM || 'PulseERP <onboarding@resend.dev>',
-          to: [params.to],
-          subject,
-          text,
-          html,
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
-
-      if (response.ok) {
-        const data = (await response.json()) as { id?: string };
-        logger.info('Welcome verification email sent via Resend HTTPS API', {
-          to: params.to,
-          id: data.id,
-        });
-        return { sent: true };
-      }
-
-      const errorText = await response.text();
-      providerErrors.push(`Resend HTTP ${response.status}: ${errorText}`);
-      logger.warn('Resend API failed; falling back to SMTP if configured', {
-        status: response.status,
-        error: errorText,
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      providerErrors.push(`Resend error: ${message}`);
-      logger.warn('Resend request failed; falling back to SMTP if configured', {
         to: params.to,
         error: message,
       });

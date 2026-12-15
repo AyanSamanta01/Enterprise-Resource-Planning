@@ -260,7 +260,7 @@ export const authService = {
       sent: mailResult.sent,
       message: mailResult.sent
         ? 'A fresh verification link has been sent. Check your inbox (and spam folder).'
-        : `Could not deliver verification email (${mailResult.error || 'mail server unreachable'}). Note: free cloud hosts like Render block outbound SMTP ports 465/587 unless an HTTPS email API (RESEND_API_KEY) is configured.`,
+        : `Could not deliver verification email (${mailResult.error || 'mail server unreachable'}). Note: free cloud hosts like Render block outbound SMTP ports 465/587 unless GMAIL_WEBHOOK_URL is configured.`,
     };
   },
 
