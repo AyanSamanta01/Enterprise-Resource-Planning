@@ -1,0 +1,548 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import axios from 'axios';
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  Lock,
+  Mail,
+  MailCheck,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  TrendingUp,
+  User as UserIcon,
+} from 'lucide-react';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { useNavigate } from 'react-router-dom';
+import { z } from 'zod';
+import { extractErrorMessage } from '../api/client';
+import { erpApi } from '../api/endpoints';
+import { useAuthStore } from '../store/authStore';
+
+const loginSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address'),
+  password: z.string().min(6, 'Password must be at least 6 characters'),
+});
+
+const registerSchema = z.object({
+  name: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100),
+  email: z.string().trim().email('Enter a valid email address'),
+  password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+  role: z.enum(['VIEWER', 'MANAGER', 'ADMIN']),
+});
+
+type LoginValues = z.infer<typeof loginSchema>;
+type RegisterValues = z.infer<typeof registerSchema>;
+
+export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | 'register' }) {
+  const login = useAuthStore((s) => s.login);
+  const registerUser = useAuthStore((s) => s.register);
+  const navigate = useNavigate();
+
+  const [isRegister, setIsRegister] = useState(initialMode === 'register');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [needsVerifyEmail, setNeedsVerifyEmail] = useState<string | null>(null);
+  const [registerError, setRegisterError] = useState<string | null>(null);
+  const [registeredNotice, setRegisteredNotice] = useState<{
+    email: string;
+    message: string;
+  } | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendStatus, setResendStatus] = useState<string | null>(null);
+
+  const loginForm = useForm<LoginValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: {
+      email: 'admin@erp.local',
+      password: 'Admin@123',
+    },
+  });
+
+  const registerForm = useForm<RegisterValues>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: {
+      name: '',
+      email: '',
+      password: '',
+      role: 'VIEWER',
+    },
+  });
+
+  async function onLoginSubmit(values: LoginValues) {
+    setLoginError(null);
+    setNeedsVerifyEmail(null);
+    setResendStatus(null);
+    try {
+      await login(values.email, values.password);
+      navigate('/');
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.data?.error?.code === 'EMAIL_NOT_VERIFIED') {
+        setNeedsVerifyEmail(values.email);
+      }
+      setLoginError(extractErrorMessage(err));
+    }
+  }
+
+  async function onRegisterSubmit(values: RegisterValues) {
+    setRegisterError(null);
+    setResendStatus(null);
+    try {
+      const res = await registerUser(values.name, values.email, values.password, values.role);
+      setRegisteredNotice({ email: res.email, message: res.message });
+      registerForm.reset({ name: '', email: '', password: '', role: 'VIEWER' });
+    } catch (err) {
+      setRegisterError(extractErrorMessage(err));
+    }
+  }
+
+  async function handleResend(email: string) {
+    setResending(true);
+    setResendStatus(null);
+    try {
+      const res = await erpApi.resendVerification(email);
+      setResendStatus(res.message);
+    } catch (err) {
+      setResendStatus(extractErrorMessage(err));
+    } finally {
+      setResending(false);
+    }
+  }
+
+  function slideTo(nextIsRegister: boolean) {
+    setIsRegister(nextIsRegister);
+    setLoginError(null);
+    setNeedsVerifyEmail(null);
+    setRegisterError(null);
+    setResendStatus(null);
+  }
+
+  function fillDemo(demoEmail: string, demoPass: string) {
+    slideTo(false);
+    loginForm.setValue('email', demoEmail, { shouldValidate: true });
+    loginForm.setValue('password', demoPass, { shouldValidate: true });
+  }
+
+  const inputGlassClass =
+    'input flex w-full items-center gap-2 border border-white/20 bg-white/10 text-white backdrop-blur-md focus-within:border-sky-400/75 focus-within:bg-white/15';
+
+  const signInFormBlock = (
+    <div className="flex h-full flex-col justify-center">
+      <div className="mb-5 flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/30 bg-sky-500/15 text-sky-300 backdrop-blur-md">
+          <Activity className="h-5 w-5" />
+        </div>
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-white">Welcome Back</h2>
+          <p className="text-xs text-slate-200/75">Sign in to PulseERP workspace</p>
+        </div>
+      </div>
+
+      {loginError && (
+        <div
+          role="alert"
+          className="alert alert-error alert-soft mb-4 flex flex-col items-start gap-2 border border-error/40 bg-error/15 py-2.5 text-xs backdrop-blur-md"
+        >
+          <span>{loginError}</span>
+          {needsVerifyEmail && (
+            <button
+              type="button"
+              disabled={resending}
+              onClick={() => handleResend(needsVerifyEmail)}
+              className="btn btn-xs border border-white/25 bg-white/10 text-white hover:bg-white/20"
+            >
+              <RefreshCw className={`h-3 w-3 ${resending ? 'animate-spin' : ''}`} />
+              {resending ? 'Sending...' : 'Resend Verification Email'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {resendStatus && !isRegister && (
+        <div
+          role="status"
+          className="alert alert-info alert-soft mb-3 border border-info/40 bg-info/15 py-2 text-xs backdrop-blur-md"
+        >
+          <span>{resendStatus}</span>
+        </div>
+      )}
+
+      <form onSubmit={loginForm.handleSubmit(onLoginSubmit)} className="space-y-3.5">
+        <fieldset className="fieldset">
+          <legend className="fieldset-legend text-xs text-slate-200">Email</legend>
+          <label className={inputGlassClass}>
+            <Mail className="h-4 w-4 text-slate-300/70" />
+            <input
+              type="email"
+              className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+              {...loginForm.register('email')}
+            />
+          </label>
+          {loginForm.formState.errors.email && (
+            <p className="text-xs text-error">{loginForm.formState.errors.email.message}</p>
+          )}
+        </fieldset>
+
+        <fieldset className="fieldset">
+          <legend className="fieldset-legend text-xs text-slate-200">Password</legend>
+          <label className={inputGlassClass}>
+            <Lock className="h-4 w-4 text-slate-300/70" />
+            <input
+              type="password"
+              className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+              {...loginForm.register('password')}
+            />
+          </label>
+          {loginForm.formState.errors.password && (
+            <p className="text-xs text-error">{loginForm.formState.errors.password.message}</p>
+          )}
+        </fieldset>
+
+        <button
+          type="submit"
+          disabled={loginForm.formState.isSubmitting}
+          className="btn btn-primary mt-1 w-full shadow-lg shadow-primary/25"
+        >
+          {loginForm.formState.isSubmitting && <span className="loading loading-spinner loading-xs" />}
+          {loginForm.formState.isSubmitting ? 'Signing In...' : 'Sign In to ERP'}
+        </button>
+      </form>
+
+      <div className="divider my-4 text-[11px] uppercase tracking-wider text-slate-300/65 before:bg-white/15 after:bg-white/15">
+        Quick Demo Credentials
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          onClick={() => fillDemo('admin@erp.local', 'Admin@123')}
+          className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 backdrop-blur-md hover:border-sky-400/60 hover:bg-white/20"
+        >
+          ADMIN
+        </button>
+        <button
+          type="button"
+          onClick={() => fillDemo('manager@erp.local', 'Manager@123')}
+          className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 backdrop-blur-md hover:border-sky-400/60 hover:bg-white/20"
+        >
+          MANAGER
+        </button>
+        <button
+          type="button"
+          onClick={() => fillDemo('viewer@erp.local', 'Viewer@123')}
+          className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 backdrop-blur-md hover:border-sky-400/60 hover:bg-white/20"
+        >
+          VIEWER
+        </button>
+      </div>
+    </div>
+  );
+
+  const registerFormBlock = (
+    <div className="flex h-full flex-col justify-center">
+      <div className="mb-5 flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-400/30 bg-indigo-500/20 text-indigo-300 backdrop-blur-md">
+          <Sparkles className="h-5 w-5" />
+        </div>
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-white">Create Account</h2>
+          <p className="text-xs text-slate-200/75">Choose your role &amp; register in PulseERP</p>
+        </div>
+      </div>
+
+      {registerError && (
+        <div
+          role="alert"
+          className="alert alert-error alert-soft mb-4 border border-error/40 bg-error/15 py-2 text-xs backdrop-blur-md"
+        >
+          <span>{registerError}</span>
+        </div>
+      )}
+
+      {registeredNotice ? (
+        <div className="space-y-4 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-5 text-center backdrop-blur-md">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-500/20 text-emerald-300">
+            <MailCheck className="h-6 w-6" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-white">Check Your Gmail Inbox</h3>
+            <p className="text-xs leading-relaxed text-slate-200/85">
+              {registeredNotice.message}
+            </p>
+          </div>
+          {resendStatus && (
+            <p className="text-[11px] text-sky-300">{resendStatus}</p>
+          )}
+          <div className="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                loginForm.setValue('email', registeredNotice.email);
+                loginForm.setValue('password', '');
+                setRegisteredNotice(null);
+                slideTo(false);
+              }}
+              className="btn btn-primary btn-sm w-full"
+            >
+              Go to Sign In
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={resending}
+              onClick={() => handleResend(registeredNotice.email)}
+              className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 hover:bg-white/20"
+            >
+              <RefreshCw className={`h-3 w-3 ${resending ? 'animate-spin' : ''}`} />
+              {resending ? 'Resending...' : 'Resend Verification Email'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRegisteredNotice(null);
+                setResendStatus(null);
+              }}
+              className="btn btn-ghost btn-xs text-slate-300/75"
+            >
+              Register Another Account
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={registerForm.handleSubmit(onRegisterSubmit)} className="space-y-3">
+          <fieldset className="fieldset">
+            <legend className="fieldset-legend text-xs text-slate-200">Full Name</legend>
+            <label className={inputGlassClass}>
+              <UserIcon className="h-4 w-4 text-slate-300/70" />
+              <input
+                type="text"
+                placeholder="Suman Bera"
+                className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+                {...registerForm.register('name')}
+              />
+            </label>
+            {registerForm.formState.errors.name && (
+              <p className="text-xs text-error">{registerForm.formState.errors.name.message}</p>
+            )}
+          </fieldset>
+
+          <fieldset className="fieldset">
+            <legend className="fieldset-legend text-xs text-slate-200">Email</legend>
+            <label className={inputGlassClass}>
+              <Mail className="h-4 w-4 text-slate-300/70" />
+              <input
+                type="email"
+                placeholder="analyst@gmail.com"
+                className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+                {...registerForm.register('email')}
+              />
+            </label>
+            {registerForm.formState.errors.email && (
+              <p className="text-xs text-error">{registerForm.formState.errors.email.message}</p>
+            )}
+          </fieldset>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <fieldset className="fieldset">
+              <legend className="fieldset-legend text-xs text-slate-200">Password</legend>
+              <label className={inputGlassClass}>
+                <Lock className="h-4 w-4 text-slate-300/70" />
+                <input
+                  type="password"
+                  placeholder="Min. 6 chars"
+                  className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+                  {...registerForm.register('password')}
+                />
+              </label>
+              {registerForm.formState.errors.password && (
+                <p className="text-xs text-error">
+                  {registerForm.formState.errors.password.message}
+                </p>
+              )}
+            </fieldset>
+
+            <fieldset className="fieldset">
+              <legend className="fieldset-legend text-xs text-slate-200">Role</legend>
+              <label className={inputGlassClass}>
+                <Shield className="h-4 w-4 shrink-0 text-slate-300/70" />
+                <select
+                  className="w-full grow bg-transparent text-sm text-white focus:outline-none [&>option]:bg-slate-900 [&>option]:text-white"
+                  {...registerForm.register('role')}
+                >
+                  <option value="VIEWER">VIEWER (Read-Only)</option>
+                  <option value="MANAGER">MANAGER (Operations)</option>
+                  <option value="ADMIN">ADMIN (Full Access)</option>
+                </select>
+              </label>
+            </fieldset>
+          </div>
+
+          <button
+            type="submit"
+            disabled={registerForm.formState.isSubmitting}
+            className="btn btn-primary mt-1 w-full shadow-lg shadow-primary/25"
+          >
+            {registerForm.formState.isSubmitting && (
+              <span className="loading loading-spinner loading-xs" />
+            )}
+            {registerForm.formState.isSubmitting ? 'Creating Account...' : 'Create Account'}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      className="relative flex min-h-screen items-center justify-center bg-slate-950 bg-cover bg-center bg-no-repeat px-4 py-10"
+      style={{ backgroundImage: "url('/login-bg.jpg')" }}
+    >
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-slate-950/60 via-slate-950/35 to-indigo-950/55" />
+
+      {/* Glassmorphism Sliding Auth Container */}
+      <div className="relative z-10 w-full max-w-4xl overflow-hidden rounded-3xl border border-white/20 bg-slate-900/35 text-slate-100 shadow-[0_20px_60px_rgba(2,6,23,0.75)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
+        {/* Mobile Mode Switcher + Horizontal Slide */}
+        <div className="p-6 md:hidden">
+          <div
+            role="tablist"
+            className="tabs tabs-box mb-6 grid grid-cols-2 border border-white/15 bg-white/5 backdrop-blur-md"
+          >
+            <button
+              type="button"
+              role="tab"
+              onClick={() => slideTo(false)}
+              className={`tab text-xs font-semibold transition ${
+                !isRegister ? 'tab-active bg-primary text-primary-content' : 'text-slate-200/80'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              role="tab"
+              onClick={() => slideTo(true)}
+              className={`tab text-xs font-semibold transition ${
+                isRegister ? 'tab-active bg-primary text-primary-content' : 'text-slate-200/80'
+              }`}
+            >
+              Register
+            </button>
+          </div>
+
+          <div className="overflow-hidden">
+            <div
+              className={`flex w-[200%] transition-transform duration-500 ease-in-out ${
+                isRegister ? '-translate-x-1/2' : 'translate-x-0'
+              }`}
+            >
+              <div className="w-1/2 pr-2">{signInFormBlock}</div>
+              <div className="w-1/2 pl-2">{registerFormBlock}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop Dual-Panel Sliding Glass Layout */}
+        <div className="relative hidden min-h-[540px] md:grid md:grid-cols-2">
+          {/* Left Panel: Sign In Form */}
+          <div
+            className={`p-10 transition-all duration-500 ease-in-out ${
+              isRegister
+                ? 'pointer-events-none -translate-x-6 opacity-0'
+                : 'translate-x-0 opacity-100'
+            }`}
+          >
+            {signInFormBlock}
+          </div>
+
+          {/* Right Panel: Register Form */}
+          <div
+            className={`p-10 transition-all duration-500 ease-in-out ${
+              isRegister
+                ? 'translate-x-0 opacity-100'
+                : 'pointer-events-none translate-x-6 opacity-0'
+            }`}
+          >
+            {registerFormBlock}
+          </div>
+
+          {/* Sliding Frosted Overlay Curtain */}
+          <div
+            className={`absolute inset-y-0 left-0 z-20 flex w-1/2 flex-col justify-between overflow-hidden border-white/20 bg-gradient-to-br from-indigo-600/50 via-sky-600/35 to-slate-900/70 p-10 text-white backdrop-blur-2xl transition-transform duration-700 ease-in-out ${
+              isRegister
+                ? 'translate-x-0 border-r'
+                : 'translate-x-full border-l'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/25 bg-white/15 backdrop-blur-md">
+                <TrendingUp className="h-5 w-5 text-sky-200" />
+              </div>
+              <span className="text-sm font-bold tracking-wide uppercase text-white/95">
+                PulseERP Intelligence
+              </span>
+            </div>
+
+            <div className="relative my-auto min-h-[190px]">
+              {/* Overlay Content when Sign In is active (curtain on right) */}
+              <div
+                className={`absolute inset-0 flex flex-col justify-center transition-all duration-500 ${
+                  isRegister
+                    ? 'pointer-events-none translate-x-8 opacity-0'
+                    : 'translate-x-0 opacity-100'
+                }`}
+              >
+                <h3 className="text-2xl font-bold leading-tight">
+                  New to the Market Forecasting ERP?
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-slate-100/85">
+                  Create an account and select your ERP role (Viewer, Manager, or Admin) to monitor stock availability, compare vendor quotes, and run ML price forecasts.
+                </p>
+                <div className="mt-6">
+                  <button
+                    type="button"
+                    onClick={() => slideTo(true)}
+                    className="btn border border-white/35 bg-white/15 text-white backdrop-blur-md hover:border-white/60 hover:bg-white/25"
+                  >
+                    Create Account
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Overlay Content when Register is active (curtain on left) */}
+              <div
+                className={`absolute inset-0 flex flex-col justify-center transition-all duration-500 ${
+                  isRegister
+                    ? 'translate-x-0 opacity-100'
+                    : 'pointer-events-none -translate-x-8 opacity-0'
+                }`}
+              >
+                <h3 className="text-2xl font-bold leading-tight">
+                  Already Have an ERP Account?
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-slate-100/85">
+                  Sign back in to manage stock movements, log supplier price feeds, train ML models, and export procurement reports.
+                </p>
+                <div className="mt-6">
+                  <button
+                    type="button"
+                    onClick={() => slideTo(false)}
+                    className="btn border border-white/35 bg-white/15 text-white backdrop-blur-md hover:border-white/60 hover:bg-white/25"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    Sign In Instead
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-200/75">
+              MongoDB Atlas · Express.js · FastAPI ML · React
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.local
+backend/.env
+frontend/.env
+ml-service/.env
+
+# ML artifacts
+ml-service/artifacts/*.joblib
+ml-service/artifacts/*.json
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

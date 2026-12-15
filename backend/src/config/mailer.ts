@@ -1,0 +1,126 @@
+import nodemailer, { Transporter } from 'nodemailer';
+import { env } from './env';
+import { logger } from './logger';
+
+let transporter: Transporter | null = null;
+
+export function isSmtpConfigured(): boolean {
+  return Boolean(env.SMTP_USER.trim() && env.SMTP_PASS.trim());
+}
+
+function getTransporter(): Transporter | null {
+  if (!isSmtpConfigured()) {
+    return null;
+  }
+  if (!transporter) {
+    transporter = nodemailer.createTransport({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_PORT === 465,
+      auth: {
+        user: env.SMTP_USER.trim(),
+        pass: env.SMTP_PASS.replace(/\s+/g, ''),
+      },
+    });
+  }
+  return transporter;
+}
+
+export async function verifySmtpConnection(): Promise<boolean> {
+  const client = getTransporter();
+  if (!client) return false;
+  await client.verify();
+  return true;
+}
+
+export async function sendWelcomeVerificationEmail(params: {
+  to: string;
+  name: string;
+  role: string;
+  verifyUrl: string;
+}): Promise<{ sent: boolean; skipped?: boolean; error?: string }> {
+  if (env.NODE_ENV === 'test') {
+    return { sent: false, skipped: true };
+  }
+
+  const client = getTransporter();
+  if (!client) {
+    logger.warn('SMTP credentials missing; skipped welcome email', { to: params.to });
+    return { sent: false, skipped: true };
+  }
+
+  const subject = 'Welcome to PulseERP — Verify your email address';
+  const text = [
+    `Hi ${params.name},`,
+    '',
+    `Welcome to PulseERP (Market Price, Availability & ML Price Forecasting)!`,
+    `Your account has been created with the role: ${params.role}.`,
+    '',
+    'Please verify your email address within 24 hours by opening the link below:',
+    params.verifyUrl,
+    '',
+    'If you did not create this account, you can safely ignore this email.',
+  ].join('\n');
+
+  const html = `
+  <div style="font-family:Inter,Segoe UI,Arial,sans-serif;background:#0f172a;padding:32px 16px;color:#e2e8f0;">
+    <div style="max-width:560px;margin:0 auto;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:32px;">
+      <div style="margin-bottom:20px;">
+        <span style="display:inline-block;background:#38bdf822;color:#38bdf8;border:1px solid #38bdf855;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;letter-spacing:0.05em;">
+          PULSEERP
+        </span>
+      </div>
+      <h1 style="margin:0 0 12px;font-size:22px;color:#ffffff;">Welcome to PulseERP, ${escapeHtml(params.name)}!</h1>
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#cbd5e1;">
+        Your account has been created for the <strong>Market Price, Availability &amp; Price Forecasting ERP</strong> with role
+        <span style="display:inline-block;background:#6366f133;color:#a5b4fc;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600;">${escapeHtml(params.role)}</span>.
+      </p>
+      <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#cbd5e1;">
+        Click the button below to verify your email address and activate sign-in (link expires in 24 hours):
+      </p>
+      <div style="margin:0 0 24px;">
+        <a href="${escapeHtml(params.verifyUrl)}"
+           style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:10px;">
+          Verify Email Address
+        </a>
+      </div>
+      <p style="margin:0 0 8px;font-size:12px;color:#94a3b8;">
+        Or copy and paste this link into your browser:
+      </p>
+      <p style="margin:0;font-size:12px;word-break:break-all;color:#38bdf8;">
+        ${escapeHtml(params.verifyUrl)}
+      </p>
+    </div>
+  </div>`;
+
+  try {
+    const info = await client.sendMail({
+      from: env.SMTP_FROM || `PulseERP <${env.SMTP_USER}>`,
+      to: params.to,
+      subject,
+      text,
+      html,
+    });
+    logger.info('Welcome verification email sent', {
+      to: params.to,
+      messageId: info.messageId,
+    });
+    return { sent: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error('Failed to send welcome verification email', {
+      to: params.to,
+      error: message,
+    });
+    return { sent: false, error: message };
+  }
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
