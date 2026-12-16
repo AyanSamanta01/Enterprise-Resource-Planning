@@ -1,0 +1,30 @@
+export const Role = Object.freeze({
+  ADMIN: 'ADMIN',
+  MANAGER: 'MANAGER',
+  VIEWER: 'VIEWER',
+});
+
+export const AvailabilityStatus = Object.freeze({
+  IN_STOCK: 'IN_STOCK',
+  LOW_STOCK: 'LOW_STOCK',
+  OUT_OF_STOCK: 'OUT_OF_STOCK',
+});
+
+export const MovementType = Object.freeze({
+  RESTOCK: 'RESTOCK',
+  SALE_OR_ISSUE: 'SALE_OR_ISSUE',
+  ADJUSTMENT: 'ADJUSTMENT',
+  RETURN: 'RETURN',
+});
+
+export const PriceSourceType = Object.freeze({
+  SUPPLIER_FEED: 'SUPPLIER_FEED',
+  MARKET_SURVEY: 'MARKET_SURVEY',
+  MANUAL_ENTRY: 'MANUAL_ENTRY',
+});
+
+export const Recommendation = Object.freeze({
+  BUY_NOW: 'BUY_NOW',
+  WAIT: 'WAIT',
+  HOLD: 'HOLD',
+});

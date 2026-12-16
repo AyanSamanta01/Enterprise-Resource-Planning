@@ -19,20 +19,20 @@
 1. **Real-Time Product Availability & Inventory ERP:** Track product stock across suppliers/warehouses, compute availability statuses (`IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`), record stock movements and stock reservations transactionally, and alert when stock drops below `reorder_level`.
 2. **Market Price Intelligence:** Maintain time-series market prices per product and supplier/source (single entry and bulk feed ingestion), support multi-vendor price comparison, and surface price fluctuations.
 3. **Reliable ML Future Price Forecasting:** Train and evaluate machine learning models on historical prices plus calendar, lag, rolling, momentum, and inventory context features to predict future prices across configurable horizons (7, 14, 30 days) with confidence intervals and procurement signals (`BUY_NOW`, `WAIT`, `HOLD`).
-4. **Production-Grade Backend & RBAC:** Provide a fully fledged, well-structured Node.js/Express TypeScript backend with JWT auth + token rotation/revocation, RBAC, Zod validation, Mongoose ACID transactions, audit logging, TTL caching, request tracing, compression, OpenAPI specification, scheduled cron jobs, automated Vitest/Supertest tests, and resilient HTTP integration with the Python ML service.
+4. **Production-Grade Backend & RBAC:** Provide a fully fledged, well-structured Node.js/Express (ES Modules) backend with JWT auth + token rotation/revocation, Gmail verification, RBAC, Zod validation, Mongoose ACID transactions, audit logging, TTL caching, request tracing, compression, OpenAPI specification, scheduled cron jobs, automated Vitest/Supertest tests, and resilient HTTP integration with the Python ML service.
 
 ---
 
 ## 3. Implemented System Architecture
 The application uses a **three-tier decoupled architecture** so business/ERP logic stays in Node.js while heavy numerical/ML training and inference run in Python:
 
-1. **Frontend (`React 19` + `TypeScript` + `Vite` + `Tailwind CSS v4` + `DaisyUI v5` + `Zustand` + `React Hook Form` + `Recharts`)**
+1. **Frontend (`React 19` + `JavaScript` + `Vite` + `Tailwind CSS v4` + `DaisyUI v5` + `Zustand` + `React Hook Form` + `Recharts`)**
    - State management via **Zustand** (`useAuthStore`, `useUiStore` with `persist`, `useErpStore` with KPI/catalog caching, `useToastStore` for top-of-page alerts).
    - Forms validated with **React Hook Form** + `@hookform/resolvers/zod`.
    - Enterprise UI built with **DaisyUI v5**, Liquid Glass sliding auth (`LoginPage`), sticky top navigation bar with hamburger collapsible drawer (`Layout`), floating `UserProfileMenu` (first-letter avatar, `ThemeSlideToggle`, settings navigation, red hover-shine Sign Out), dedicated `AccountSettingsPage` (profile/address/DOB editing, locked role/email, password update, confirmed permanent account deletion), `VerifyEmailPage`, and **Recharts** historical vs. predicted price trajectory + confidence interval charts.
-2. **Core ERP Backend (`Node.js` + `Express.js` + `TypeScript` + `Mongoose` + `MongoDB Atlas`)**
+2. **Core ERP Backend (`Node.js` + `Express.js` + `JavaScript ESM` + `Mongoose` + `MongoDB Atlas`)**
    - REST API (`/api/v1/...`) with OpenAPI 3.0 contract (`GET /api/v1/openapi.json`).
-   - JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), role-selected registration with 24h email verification (`email_verification_tokens`), HTTPS Gmail Apps Script webhook (`GMAIL_WEBHOOK_URL`) + Nodemailer SMTP fallback (`mailer.ts`), logout revocation, self-service profile updates & permanent account deletion (`GET/PATCH/DELETE /api/v1/auth/me`), password change, and RBAC (`ADMIN`, `MANAGER`, `VIEWER`).
+   - JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), role-selected registration with 24h email verification (`email_verification_tokens`), HTTPS Gmail Apps Script webhook (`GMAIL_WEBHOOK_URL`) + Nodemailer SMTP fallback (`mailer.js`), logout revocation, self-service profile updates & permanent account deletion (`GET/PATCH/DELETE /api/v1/auth/me`), password change, and RBAC (`ADMIN`, `MANAGER`, `VIEWER`).
    - Zod schema validation (including 24-hex MongoDB ObjectId checks), Mongoose ACID transactions (`session.withTransaction`), TTL in-memory cache with prefix invalidation, `X-Request-Id` structured access logging, gzip `compression`, `helmet`, `cors`, auth rate limiting, and `node-cron` scheduled jobs.
    - Keeps trained `.joblib` artifacts on disk (`ml-service/artifacts/`) while persisting ML model metadata, versions, and metrics in MongoDB (`ml_model_registry`).
    - Calls the ML microservice over HTTP with `AbortSignal.timeout`, exponential backoff retries on 5xx/network failures (4xx errors fail fast), and a deterministic statistical fallback (`NODE_EWMA_TREND_FALLBACK`) if the ML service is offline.
@@ -48,30 +48,29 @@ ERP/
 ├── README.md
 ├── .env.example
 ├── .gitignore
-├── frontend/                  # React 19 + Vite + DaisyUI + Zustand + React Hook Form
+├── frontend/                  # React 19 + JavaScript + Vite + DaisyUI + Zustand + React Hook Form
 │   ├── index.html
-│   ├── vite.config.ts
+│   ├── vite.config.js
 │   ├── package.json
 │   └── src/
-│       ├── api/               # Axios client (auto token refresh) & typed endpoints
+│       ├── api/               # Axios client (auto token refresh) & endpoints
 │       ├── components/        # Layout, UserProfileMenu, ThemeSlideToggle, StatusBadge, RecommendationBadge, ForecastChart
 │       ├── pages/             # LoginPage, VerifyEmailPage, DashboardPage, ProductsPage, PricesPage, ForecastsPage, AdminPage, AccountSettingsPage
-│       ├── store/             # Zustand stores (authStore.ts, uiStore.ts, erpStore.ts, toastStore.ts)
-│       ├── types/             # Shared TypeScript interfaces (erp.ts)
-│       ├── App.tsx
-│       ├── main.tsx
+│       ├── store/             # Zustand stores (authStore.js, uiStore.js, erpStore.js, toastStore.js)
+│       ├── App.jsx
+│       ├── main.jsx
 │       └── index.css          # Tailwind CSS v4 + DaisyUI v5 plugin + liquid glass animations
-├── backend/                   # Node.js + Express.js + TypeScript + Mongoose ERP backend
+├── backend/                   # Node.js + Express.js + JavaScript ESM + Mongoose ERP backend
 │   ├── tests/
-│   │   ├── unit.test.ts       # Vitest unit tests (ObjectId, availability, cache, pagination, CSV)
-│   │   └── api.test.ts        # Supertest integration tests (OpenAPI, auth, email verification, RBAC, Atlas, profile/delete)
+│   │   ├── unit.test.js       # Vitest unit tests (ObjectId, availability, cache, pagination, CSV)
+│   │   └── api.test.js        # Supertest integration tests (OpenAPI, auth, email verification, RBAC, Atlas, profile/delete)
 │   ├── package.json
-│   ├── tsconfig.json
 │   └── src/
 │       ├── config/            # env, db (Mongoose + ACID tx), logger, mailer, mlClient, openapi
+│       ├── constants/         # enums.js
 │       ├── middleware/        # auth, rbac, validate, requestContext, rateLimit, errorHandler
 │       ├── models/            # Mongoose schemas & indexes (User, RefreshToken, EmailVerificationToken, Supplier, Product, InventoryItem, InventoryMovement, PriceHistory, PriceForecast, AuditLog, MlModelRegistry)
-│       ├── seed/              # seed.ts & syncIndexes.ts
+│       ├── seed/              # seed.js & syncIndexes.js
 │       ├── modules/
 │       │   ├── auth/          # register, verify-email, resend-verification, login, refresh rotation, logout, change-password, me (GET/PATCH/DELETE), users/role
 │       │   ├── suppliers/     # supplier CRUD & details
@@ -83,10 +82,9 @@ ERP/
 │       │   ├── audit/         # paginated/filtered audit trail queries
 │       │   └── reports/       # RFC-4180 CSV exports (inventory.csv, forecasts.csv)
 │       ├── jobs/              # node-cron low-stock scan & weekly ML retraining
-│       ├── types/             # enums.ts & express.d.ts
 │       ├── utils/             # ApiError, asyncHandler, availability, cache, pagination, csv, validation
-│       ├── app.ts
-│       └── server.ts
+│       ├── app.js
+│       └── server.js
 └── ml-service/                # Python FastAPI ML forecasting service
     ├── app/
     │   ├── main.py            # FastAPI endpoints (/health, /train, /predict)
@@ -118,14 +116,14 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
 
 ---
 
-## 6. Backend Engineering Standards (Node.js + Express + TypeScript)
+## 6. Backend Engineering Standards (Node.js + Express + JavaScript)
 - **Layered Architecture:** Routes -> Middleware (`requestContext` / `auth` / `rbac` / `validate`) -> Controllers -> Services -> Mongoose Models / ML Client / Cache. Database queries and external HTTP calls stay strictly inside services/clients.
 - **Database Transactions (`runInTransaction`):** Uses `mongoose.startSession()` + `session.withTransaction(...)` with sequential session `await`s (as required by MongoDB replica-set transactions) for inventory movements, stock reservations, product/supplier mutations (with cascade cleanup), refresh token rotation, password changes, user role updates, and forecast persistence.
 - **Automatic Availability Calculation:** `computeAvailabilityStatus(availableQty, reorderLevel)`:
   - `available_qty <= 0` -> `OUT_OF_STOCK`
   - `available_qty <= product.reorder_level` -> `LOW_STOCK`
   - Otherwise -> `IN_STOCK`
-- **Caching & Performance:** TTL in-memory cache (`utils/cache.ts`) on read-heavy endpoints (`dashboard/kpis`, `inventory/overview`, `suppliers`) with prefix invalidation on writes + `compression` middleware.
+- **Caching & Performance:** TTL in-memory cache (`utils/cache.js`) on read-heavy endpoints (`dashboard/kpis`, `inventory/overview`, `suppliers`) with prefix invalidation on writes + `compression` middleware.
 - **Validation, Tracing & Error Handling:** Validate bodies, params, and query strings with `zod` (including 24-hex ObjectId checks); attach `X-Request-Id` via `requestContext`; map MongoDB duplicate key (`11000`), `CastError`, and `ValidationError` uniformly in `errorHandler`.
 - **Security & Reliability:** Hash passwords with `bcryptjs` (cost `10`), hash full refresh tokens with HMAC-SHA256 (`JWT_REFRESH_SECRET`) with reuse detection, use `helmet`, strict `cors`, `express-rate-limit` on `/api/v1/auth` endpoints, and `AbortSignal.timeout` + exponential backoff retry (for 5xx/network errors) when calling the ML service.
 - **Pagination, Filtering & Sorting:** Supported across list endpoints (`?page=1&limit=20&search=...&category=...&status=...&sortBy=...&order=asc|desc`).
@@ -239,8 +237,8 @@ VITE_API_BASE_URL="http://localhost:5000/api/v1"
 ---
 
 ## 10. Conventions & Demo Credentials
-- Keep code modular, strongly typed, and easy to explain during project reviews and viva.
-- Whenever adding or modifying backend endpoints, update Zod schemas, services, OpenAPI spec (`backend/src/config/openapi.ts`), backend tests (`backend/tests/`), and the frontend API client (`frontend/src/api/endpoints.ts`) consistently.
+- Keep code modular, clean, and easy to explain during project reviews and viva.
+- Whenever adding or modifying backend endpoints, update Zod schemas, services, OpenAPI spec (`backend/src/config/openapi.js`), backend tests (`backend/tests/`), and the frontend API client (`frontend/src/api/endpoints.js`) consistently.
 - **Seeded Demo Accounts:**
   - `ADMIN`: `admin@erp.local` / `Admin@123`
   - `MANAGER`: `manager@erp.local` / `Manager@123`
