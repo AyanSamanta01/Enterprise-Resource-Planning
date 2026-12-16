@@ -45,6 +45,7 @@ The application uses a **three-tier decoupled architecture** so business/ERP log
 ```text
 ERP/
 ├── CONTEXT.md
+├── PROJECT_DOCUMENTATION.md
 ├── README.md
 ├── .env.example
 ├── .gitignore
