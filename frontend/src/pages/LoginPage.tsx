@@ -43,6 +43,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
   const navigate = useNavigate();
 
   const [isRegister, setIsRegister] = useState(initialMode === 'register');
+  const [slideCycle, setSlideCycle] = useState(0);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [needsVerifyEmail, setNeedsVerifyEmail] = useState<string | null>(null);
   const [registerError, setRegisterError] = useState<string | null>(null);
@@ -114,6 +115,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
 
   function slideTo(nextIsRegister: boolean) {
     setIsRegister(nextIsRegister);
+    setSlideCycle((prev) => prev + 1);
     setLoginError(null);
     setNeedsVerifyEmail(null);
     setRegisterError(null);
@@ -121,23 +123,33 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
   }
 
   function fillDemo(demoEmail: string, demoPass: string) {
-    slideTo(false);
+    if (isRegister) {
+      slideTo(false);
+    }
     loginForm.setValue('email', demoEmail, { shouldValidate: true });
     loginForm.setValue('password', demoPass, { shouldValidate: true });
   }
 
+  const labelHighlightClass =
+    'fieldset-legend text-xs font-semibold tracking-wide text-white drop-shadow-[0_1px_6px_rgba(56,189,248,0.4)]';
+
   const inputGlassClass =
-    'input flex w-full items-center gap-2 border border-white/20 bg-white/10 text-white backdrop-blur-md focus-within:border-sky-400/75 focus-within:bg-white/15';
+    'input relative flex w-full items-center gap-2.5 rounded-2xl border border-white/25 bg-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.24),inset_0_2px_6px_rgba(2,6,23,0.2)] backdrop-blur-md transition-all duration-300 focus-within:border-sky-300/85 focus-within:bg-white/[0.13] focus-within:shadow-[0_0_20px_rgba(56,189,248,0.28),inset_0_1px_0_rgba(255,255,255,0.4)]';
+
+  const liquidButtonClass =
+    'liquid-shine-btn btn mt-1 w-full rounded-2xl border border-white/40 bg-gradient-to-r from-sky-400/90 via-indigo-500/90 to-cyan-400/90 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.7),0_10px_30px_rgba(56,189,248,0.35)] backdrop-blur-xl transition-all duration-300 hover:scale-[1.015] hover:border-white/70 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.85),0_14px_38px_rgba(56,189,248,0.5)] active:scale-[0.99]';
 
   const signInFormBlock = (
     <div className="flex h-full flex-col justify-center">
       <div className="mb-5 flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/30 bg-sky-500/15 text-sky-300 backdrop-blur-md">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/40 bg-gradient-to-br from-sky-400/35 to-indigo-500/30 text-sky-100 shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),0_8px_20px_rgba(56,189,248,0.28)] backdrop-blur-xl">
           <Activity className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-white">Welcome Back</h2>
-          <p className="text-xs text-slate-200/75">Sign in to PulseERP workspace</p>
+          <h2 className="text-xl font-bold tracking-tight text-white drop-shadow-[0_2px_12px_rgba(255,255,255,0.25)]">
+            Welcome Back
+          </h2>
+          <p className="text-xs font-medium text-white/90">Sign in to PulseERP workspace</p>
         </div>
       </div>
 
@@ -172,46 +184,58 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
 
       <form onSubmit={loginForm.handleSubmit(onLoginSubmit)} className="space-y-3.5">
         <fieldset className="fieldset">
-          <legend className="fieldset-legend text-xs text-slate-200">Email</legend>
+          <legend className={labelHighlightClass}>Email</legend>
           <label className={inputGlassClass}>
-            <Mail className="h-4 w-4 text-slate-300/70" />
+            <span
+              key={`login-email-${slideCycle}`}
+              aria-hidden="true"
+              className="liquid-field-ring"
+              style={{ animationDelay: '0.4s' }}
+            />
+            <Mail className="h-4 w-4 text-sky-200" />
             <input
               type="email"
-              className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+              className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
               {...loginForm.register('email')}
             />
           </label>
           {loginForm.formState.errors.email && (
-            <p className="text-xs text-error">{loginForm.formState.errors.email.message}</p>
+            <p className="text-xs font-medium text-rose-300">{loginForm.formState.errors.email.message}</p>
           )}
         </fieldset>
 
         <fieldset className="fieldset">
-          <legend className="fieldset-legend text-xs text-slate-200">Password</legend>
+          <legend className={labelHighlightClass}>Password</legend>
           <label className={inputGlassClass}>
-            <Lock className="h-4 w-4 text-slate-300/70" />
+            <span
+              key={`login-pass-${slideCycle}`}
+              aria-hidden="true"
+              className="liquid-field-ring"
+              style={{ animationDelay: '0.52s' }}
+            />
+            <Lock className="h-4 w-4 text-sky-200" />
             <input
               type="password"
-              className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+              className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
               {...loginForm.register('password')}
             />
           </label>
           {loginForm.formState.errors.password && (
-            <p className="text-xs text-error">{loginForm.formState.errors.password.message}</p>
+            <p className="text-xs font-medium text-rose-300">{loginForm.formState.errors.password.message}</p>
           )}
         </fieldset>
 
         <button
           type="submit"
           disabled={loginForm.formState.isSubmitting}
-          className="btn btn-primary mt-1 w-full shadow-lg shadow-primary/25"
+          className={liquidButtonClass}
         >
           {loginForm.formState.isSubmitting && <span className="loading loading-spinner loading-xs" />}
           {loginForm.formState.isSubmitting ? 'Signing In...' : 'Sign In to ERP'}
         </button>
       </form>
 
-      <div className="divider my-4 text-[11px] uppercase tracking-wider text-slate-300/65 before:bg-white/15 after:bg-white/15">
+      <div className="divider my-4 text-[11px] font-semibold uppercase tracking-wider text-white/85 before:bg-white/25 after:bg-white/25">
         Quick Demo Credentials
       </div>
 
@@ -219,21 +243,21 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
         <button
           type="button"
           onClick={() => fillDemo('admin@erp.local', 'Admin@123')}
-          className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 backdrop-blur-md hover:border-sky-400/60 hover:bg-white/20"
+          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20"
         >
           ADMIN
         </button>
         <button
           type="button"
           onClick={() => fillDemo('manager@erp.local', 'Manager@123')}
-          className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 backdrop-blur-md hover:border-sky-400/60 hover:bg-white/20"
+          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20"
         >
           MANAGER
         </button>
         <button
           type="button"
           onClick={() => fillDemo('viewer@erp.local', 'Viewer@123')}
-          className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 backdrop-blur-md hover:border-sky-400/60 hover:bg-white/20"
+          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20"
         >
           VIEWER
         </button>
@@ -244,12 +268,14 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
   const registerFormBlock = (
     <div className="flex h-full flex-col justify-center">
       <div className="mb-5 flex items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-400/30 bg-indigo-500/20 text-indigo-300 backdrop-blur-md">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/40 bg-gradient-to-br from-indigo-400/35 to-cyan-400/30 text-indigo-100 shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),0_8px_20px_rgba(99,102,241,0.28)] backdrop-blur-xl">
           <Sparkles className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-white">Create Account</h2>
-          <p className="text-xs text-slate-200/75">Choose your role &amp; register in PulseERP</p>
+          <h2 className="text-xl font-bold tracking-tight text-white drop-shadow-[0_2px_12px_rgba(255,255,255,0.25)]">
+            Create Account
+          </h2>
+          <p className="text-xs font-medium text-white/90">Choose your role &amp; register in PulseERP</p>
         </div>
       </div>
 
@@ -264,18 +290,16 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
 
       {registeredNotice ? (
         <div
-          className={`space-y-4 rounded-2xl border p-5 text-center backdrop-blur-md ${
-            registeredNotice.emailSent
-              ? 'border-emerald-400/30 bg-emerald-500/10'
-              : 'border-amber-400/35 bg-amber-500/10'
-          }`}
+          className={`space-y-4 rounded-2xl border p-5 text-center backdrop-blur-md ${registeredNotice.emailSent
+            ? 'border-emerald-400/30 bg-emerald-500/10'
+            : 'border-amber-400/35 bg-amber-500/10'
+            }`}
         >
           <div
-            className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full border ${
-              registeredNotice.emailSent
-                ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-300'
-                : 'border-amber-400/40 bg-amber-500/20 text-amber-300'
-            }`}
+            className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full border ${registeredNotice.emailSent
+              ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-300'
+              : 'border-amber-400/40 bg-amber-500/20 text-amber-300'
+              }`}
           >
             {registeredNotice.emailSent ? (
               <MailCheck className="h-6 w-6" />
@@ -334,62 +358,86 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
       ) : (
         <form onSubmit={registerForm.handleSubmit(onRegisterSubmit)} className="space-y-3">
           <fieldset className="fieldset">
-            <legend className="fieldset-legend text-xs text-slate-200">Full Name</legend>
+            <legend className={labelHighlightClass}>Full Name</legend>
             <label className={inputGlassClass}>
-              <UserIcon className="h-4 w-4 text-slate-300/70" />
+              <span
+                key={`reg-name-${slideCycle}`}
+                aria-hidden="true"
+                className="liquid-field-ring"
+                style={{ animationDelay: '0.4s' }}
+              />
+              <UserIcon className="h-4 w-4 text-sky-200" />
               <input
                 type="text"
                 placeholder="Suman Bera"
-                className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+                className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
                 {...registerForm.register('name')}
               />
             </label>
             {registerForm.formState.errors.name && (
-              <p className="text-xs text-error">{registerForm.formState.errors.name.message}</p>
+              <p className="text-xs font-medium text-rose-300">{registerForm.formState.errors.name.message}</p>
             )}
           </fieldset>
 
           <fieldset className="fieldset">
-            <legend className="fieldset-legend text-xs text-slate-200">Email</legend>
+            <legend className={labelHighlightClass}>Email</legend>
             <label className={inputGlassClass}>
-              <Mail className="h-4 w-4 text-slate-300/70" />
+              <span
+                key={`reg-email-${slideCycle}`}
+                aria-hidden="true"
+                className="liquid-field-ring"
+                style={{ animationDelay: '0.5s' }}
+              />
+              <Mail className="h-4 w-4 text-sky-200" />
               <input
                 type="email"
                 placeholder="analyst@gmail.com"
-                className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+                className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
                 {...registerForm.register('email')}
               />
             </label>
             {registerForm.formState.errors.email && (
-              <p className="text-xs text-error">{registerForm.formState.errors.email.message}</p>
+              <p className="text-xs font-medium text-rose-300">{registerForm.formState.errors.email.message}</p>
             )}
           </fieldset>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <fieldset className="fieldset">
-              <legend className="fieldset-legend text-xs text-slate-200">Password</legend>
+              <legend className={labelHighlightClass}>Password</legend>
               <label className={inputGlassClass}>
-                <Lock className="h-4 w-4 text-slate-300/70" />
+                <span
+                  key={`reg-pass-${slideCycle}`}
+                  aria-hidden="true"
+                  className="liquid-field-ring"
+                  style={{ animationDelay: '0.6s' }}
+                />
+                <Lock className="h-4 w-4 text-sky-200" />
                 <input
                   type="password"
                   placeholder="Min. 6 chars"
-                  className="grow bg-transparent text-sm placeholder:text-slate-300/50 focus:outline-none"
+                  className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
                   {...registerForm.register('password')}
                 />
               </label>
               {registerForm.formState.errors.password && (
-                <p className="text-xs text-error">
+                <p className="text-xs font-medium text-rose-300">
                   {registerForm.formState.errors.password.message}
                 </p>
               )}
             </fieldset>
 
             <fieldset className="fieldset">
-              <legend className="fieldset-legend text-xs text-slate-200">Role</legend>
+              <legend className={labelHighlightClass}>Role</legend>
               <label className={inputGlassClass}>
-                <Shield className="h-4 w-4 shrink-0 text-slate-300/70" />
+                <span
+                  key={`reg-role-${slideCycle}`}
+                  aria-hidden="true"
+                  className="liquid-field-ring"
+                  style={{ animationDelay: '0.7s' }}
+                />
+                <Shield className="h-4 w-4 shrink-0 text-sky-200" />
                 <select
-                  className="w-full grow bg-transparent text-sm text-white focus:outline-none [&>option]:bg-slate-900 [&>option]:text-white"
+                  className="w-full grow bg-transparent text-sm font-medium text-white focus:outline-none [&>option]:bg-slate-900 [&>option]:text-white"
                   {...registerForm.register('role')}
                 >
                   <option value="VIEWER">VIEWER (Read-Only)</option>
@@ -403,7 +451,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
           <button
             type="submit"
             disabled={registerForm.formState.isSubmitting}
-            className="btn btn-primary mt-1 w-full shadow-lg shadow-primary/25"
+            className={liquidButtonClass}
           >
             {registerForm.formState.isSubmitting && (
               <span className="loading loading-spinner loading-xs" />
@@ -417,25 +465,48 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
 
   return (
     <div
-      className="relative flex min-h-screen items-center justify-center bg-slate-950 bg-cover bg-center bg-no-repeat px-4 py-10"
+      className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-950 bg-cover bg-center bg-no-repeat px-4 py-10"
       style={{ backgroundImage: "url('/login-bg.jpg')" }}
     >
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-slate-950/60 via-slate-950/35 to-indigo-950/55" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-slate-950/50 via-slate-900/28 to-indigo-950/48" />
 
-      {/* Glassmorphism Sliding Auth Container */}
-      <div className="relative z-10 w-full max-w-4xl overflow-hidden rounded-3xl border border-white/20 bg-slate-900/35 text-slate-100 shadow-[0_20px_60px_rgba(2,6,23,0.75)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
+      {/* Subtle Morphing Liquid Orbs & Soft Glass Droplets */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="animate-liquid-float absolute -top-24 -left-16 h-80 w-80 bg-gradient-to-br from-sky-400/30 via-cyan-300/20 to-transparent blur-3xl" />
+        <div className="animate-liquid-float-reverse absolute -right-20 -bottom-24 h-88 w-88 bg-gradient-to-tl from-indigo-500/30 via-fuchsia-400/15 to-transparent blur-3xl" />
+
+        {/* Subtle Liquid Glass Droplets */}
+        <div className="animate-liquid-float liquid-droplet absolute top-14 left-[9%] hidden h-24 w-24 border border-white/25 md:block" />
+        <div className="animate-liquid-float-reverse liquid-droplet absolute right-[10%] bottom-16 hidden h-28 w-28 border border-white/25 md:block" />
+      </div>
+
+      {/* Liquid Glass Sliding Auth Container */}
+      <div
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+          e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
+        }}
+        className="liquid-glass-shell relative z-10 w-full max-w-4xl overflow-hidden rounded-3xl border border-white/25 text-white ring-1 ring-inset ring-white/15"
+      >
+        {/* Subtle cursor light sheen + top rim */}
+        <div className="liquid-glass-sheen pointer-events-none absolute inset-0 transition-opacity duration-300" />
+        <div className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
+
         {/* Mobile Mode Switcher + Horizontal Slide */}
-        <div className="p-6 md:hidden">
+        <div className="relative z-10 p-6 md:hidden">
           <div
             role="tablist"
-            className="tabs tabs-box mb-6 grid grid-cols-2 border border-white/15 bg-white/5 backdrop-blur-md"
+            className="tabs tabs-box mb-6 grid grid-cols-2 rounded-2xl border border-white/25 bg-white/[0.08] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] backdrop-blur-xl"
           >
             <button
               type="button"
               role="tab"
               onClick={() => slideTo(false)}
-              className={`tab text-xs font-semibold transition ${
-                !isRegister ? 'tab-active bg-primary text-primary-content' : 'text-slate-200/80'
+              className={`liquid-shine-btn tab rounded-xl text-xs font-semibold transition-all ${
+                !isRegister
+                  ? 'tab-active bg-gradient-to-r from-sky-400/85 to-indigo-500/85 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]'
+                  : 'text-white/85'
               }`}
             >
               Sign In
@@ -444,8 +515,10 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
               type="button"
               role="tab"
               onClick={() => slideTo(true)}
-              className={`tab text-xs font-semibold transition ${
-                isRegister ? 'tab-active bg-primary text-primary-content' : 'text-slate-200/80'
+              className={`liquid-shine-btn tab rounded-xl text-xs font-semibold transition-all ${
+                isRegister
+                  ? 'tab-active bg-gradient-to-r from-sky-400/85 to-indigo-500/85 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]'
+                  : 'text-white/85'
               }`}
             >
               Register
@@ -464,13 +537,13 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
           </div>
         </div>
 
-        {/* Desktop Dual-Panel Sliding Glass Layout */}
-        <div className="relative hidden min-h-[540px] md:grid md:grid-cols-2">
+        {/* Desktop Dual-Panel Sliding Liquid Glass Layout */}
+        <div className="relative z-10 hidden min-h-[550px] md:grid md:grid-cols-2">
           {/* Left Panel: Sign In Form */}
           <div
             className={`p-10 transition-all duration-500 ease-in-out ${
               isRegister
-                ? 'pointer-events-none -translate-x-6 opacity-0'
+                ? 'pointer-events-none translate-x-6 opacity-0'
                 : 'translate-x-0 opacity-100'
             }`}
           >
@@ -482,30 +555,35 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
             className={`p-10 transition-all duration-500 ease-in-out ${
               isRegister
                 ? 'translate-x-0 opacity-100'
-                : 'pointer-events-none translate-x-6 opacity-0'
+                : 'pointer-events-none -translate-x-6 opacity-0'
             }`}
           >
             {registerFormBlock}
           </div>
 
-          {/* Sliding Frosted Overlay Curtain */}
+          {/* Sliding Frosted Liquid Glass Curtain */}
           <div
-            className={`absolute inset-y-0 left-0 z-20 flex w-1/2 flex-col justify-between overflow-hidden border-white/20 bg-gradient-to-br from-indigo-600/50 via-sky-600/35 to-slate-900/70 p-10 text-white backdrop-blur-2xl transition-transform duration-700 ease-in-out ${
+            className={`liquid-glass-curtain absolute inset-y-0 left-0 z-20 flex w-1/2 flex-col justify-between overflow-hidden border-white/25 p-10 text-white transition-transform duration-700 ease-in-out ${
               isRegister
                 ? 'translate-x-0 border-r'
                 : 'translate-x-full border-l'
             }`}
           >
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/25 bg-white/15 backdrop-blur-md">
-                <TrendingUp className="h-5 w-5 text-sky-200" />
+            {/* Internal liquid droplet reflections on curtain */}
+            <div className="animate-liquid-float pointer-events-none absolute -top-14 -right-12 h-44 w-44 rounded-full bg-sky-300/20 blur-2xl" />
+            <div className="animate-liquid-float-reverse pointer-events-none absolute -bottom-16 -left-10 h-48 w-48 rounded-full bg-indigo-400/20 blur-2xl" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-transparent via-white/[0.04] to-white/10" />
+
+            <div className="relative z-10 flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/40 bg-white/15 shadow-[inset_0_1px_1px_rgba(255,255,255,0.6)] backdrop-blur-xl">
+                <TrendingUp className="h-5 w-5 text-sky-100" />
               </div>
-              <span className="text-sm font-bold tracking-wide uppercase text-white/95">
+              <span className="text-sm font-bold tracking-wide uppercase text-white drop-shadow-[0_1px_8px_rgba(255,255,255,0.3)]">
                 PulseERP Intelligence
               </span>
             </div>
 
-            <div className="relative my-auto min-h-[190px]">
+            <div className="relative z-10 my-auto min-h-[200px]">
               {/* Overlay Content when Sign In is active (curtain on right) */}
               <div
                 className={`absolute inset-0 flex flex-col justify-center transition-all duration-500 ${
@@ -514,17 +592,17 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
                     : 'translate-x-0 opacity-100'
                 }`}
               >
-                <h3 className="text-2xl font-bold leading-tight">
+                <h3 className="text-2xl font-bold leading-tight text-white drop-shadow-[0_2px_12px_rgba(255,255,255,0.28)]">
                   New to the Market Forecasting ERP?
                 </h3>
-                <p className="mt-3 text-sm leading-relaxed text-slate-100/85">
+                <p className="mt-3 text-sm font-medium leading-relaxed text-white/95">
                   Create an account and select your ERP role (Viewer, Manager, or Admin) to monitor stock availability, compare vendor quotes, and run ML price forecasts.
                 </p>
                 <div className="mt-6">
                   <button
                     type="button"
                     onClick={() => slideTo(true)}
-                    className="btn border border-white/35 bg-white/15 text-white backdrop-blur-md hover:border-white/60 hover:bg-white/25"
+                    className="liquid-shine-btn btn rounded-2xl border border-white/45 bg-white/20 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),0_8px_24px_rgba(15,23,42,0.35)] backdrop-blur-xl transition-all hover:scale-[1.02] hover:border-white/75 hover:bg-white/25 hover:shadow-[0_0_24px_rgba(125,211,252,0.45)]"
                   >
                     Create Account
                     <ArrowRight className="h-4 w-4" />
@@ -540,17 +618,17 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
                     : 'pointer-events-none -translate-x-8 opacity-0'
                 }`}
               >
-                <h3 className="text-2xl font-bold leading-tight">
+                <h3 className="text-2xl font-bold leading-tight text-white drop-shadow-[0_2px_12px_rgba(255,255,255,0.28)]">
                   Already Have an ERP Account?
                 </h3>
-                <p className="mt-3 text-sm leading-relaxed text-slate-100/85">
+                <p className="mt-3 text-sm font-medium leading-relaxed text-white/95">
                   Sign back in to manage stock movements, log supplier price feeds, train ML models, and export procurement reports.
                 </p>
                 <div className="mt-6">
                   <button
                     type="button"
                     onClick={() => slideTo(false)}
-                    className="btn border border-white/35 bg-white/15 text-white backdrop-blur-md hover:border-white/60 hover:bg-white/25"
+                    className="liquid-shine-btn btn rounded-2xl border border-white/45 bg-white/20 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),0_8px_24px_rgba(15,23,42,0.35)] backdrop-blur-xl transition-all hover:scale-[1.02] hover:border-white/75 hover:bg-white/25 hover:shadow-[0_0_24px_rgba(125,211,252,0.45)]"
                   >
                     <ArrowLeft className="h-4 w-4" />
                     Sign In Instead
@@ -559,7 +637,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
               </div>
             </div>
 
-            <p className="text-[11px] text-slate-200/75">
+            <p className="relative z-10 text-[11px] font-medium text-white/85">
               MongoDB Atlas · Express.js · FastAPI ML · React
             </p>
           </div>
