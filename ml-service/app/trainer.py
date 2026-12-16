@@ -6,7 +6,12 @@ from typing import Dict, Tuple
 import joblib
 import numpy as np
 from sklearn.base import clone
-from sklearn.ensemble import GradientBoostingRegressor, HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.ensemble import (
+    GradientBoostingRegressor,
+    HistGradientBoostingRegressor,
+    RandomForestRegressor,
+    VotingRegressor,
+)
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import make_pipeline
@@ -17,7 +22,7 @@ from .schemas import ModelMetrics, TrainProductInput, TrainProductResult
 
 ARTIFACTS_DIR = Path(os.getenv("ML_ARTIFACTS_DIR", "./artifacts"))
 MIN_SAMPLES_FOR_ML = 35
-MODEL_VERSION = "1.0.0"
+MODEL_VERSION = "2.0.0"
 
 
 def _compute_metrics(
@@ -151,6 +156,7 @@ def train_product_model(item: TrainProductInput) -> TrainProductResult:
     best_metrics = None
     best_residuals = None
     best_rmse = float("inf")
+    evaluated = []
 
     for name, template in _candidate_models().items():
         oof_true, oof_pred, oof_prev = [], [], []
@@ -169,6 +175,7 @@ def train_product_model(item: TrainProductInput) -> TrainProductResult:
         y_p = np.concatenate(oof_pred)
         y_pr = np.concatenate(oof_prev)
         metrics = _compute_metrics(y_t, y_p, y_pr, sample_count, baseline_mape)
+        evaluated.append((metrics.rmse, name, template, metrics, y_t - y_p, y_t, y_p, y_pr))
 
         if metrics.rmse < best_rmse:
             best_rmse = metrics.rmse
@@ -177,11 +184,49 @@ def train_product_model(item: TrainProductInput) -> TrainProductResult:
             best_metrics = metrics
             best_residuals = y_t - y_p
 
+    # Evaluate a 60/40 VotingRegressor blend of the top 2 estimators on out-of-fold predictions
+    evaluated.sort(key=lambda item: item[0])
+    if len(evaluated) >= 2:
+        _, name_1, tmpl_1, _, _, y_t1, y_p1, y_pr1 = evaluated[0]
+        _, name_2, tmpl_2, _, _, _, y_p2, _ = evaluated[1]
+        blend_pred = np.maximum(1.0, 0.6 * y_p1 + 0.4 * y_p2)
+        blend_metrics = _compute_metrics(y_t1, blend_pred, y_pr1, sample_count, baseline_mape)
+        if blend_metrics.rmse < best_rmse:
+            best_rmse = blend_metrics.rmse
+            best_name = f"Ensemble({name_1}+{name_2})"
+            best_estimator = VotingRegressor(
+                estimators=[("top1", clone(tmpl_1)), ("top2", clone(tmpl_2))],
+                weights=[0.6, 0.4],
+            )
+            best_metrics = blend_metrics
+            best_residuals = y_t1 - blend_pred
+
     assert best_estimator is not None and best_metrics is not None and best_residuals is not None
 
-    # Refit winning estimator on all available supervised rows
+    # Refit winning estimator and asymmetric P10/P90 quantile regressors on all supervised rows
     final_model = clone(best_estimator)
     final_model.fit(X, y_delta)
+
+    q10_model = HistGradientBoostingRegressor(
+        loss="quantile",
+        quantile=0.10,
+        max_iter=150,
+        learning_rate=0.05,
+        max_depth=4,
+        min_samples_leaf=5,
+        random_state=42,
+    )
+    q90_model = HistGradientBoostingRegressor(
+        loss="quantile",
+        quantile=0.90,
+        max_iter=150,
+        learning_rate=0.05,
+        max_depth=4,
+        min_samples_leaf=5,
+        random_state=42,
+    )
+    q10_model.fit(X, y_delta)
+    q90_model.fit(X, y_delta)
 
     # Empirical residual quantiles for horizon-scaled prediction intervals
     q10 = float(np.quantile(best_residuals, 0.10))
@@ -192,7 +237,14 @@ def train_product_model(item: TrainProductInput) -> TrainProductResult:
     q90 = max(q90, min_half_band)
 
     model_path, meta_path = _artifact_paths(item.product_id)
-    joblib.dump(final_model, model_path)
+    joblib.dump(
+        {
+            "point_model": final_model,
+            "q10_model": q10_model,
+            "q90_model": q90_model,
+        },
+        model_path,
+    )
 
     metadata = {
         "product_id": item.product_id,
@@ -201,17 +253,25 @@ def train_product_model(item: TrainProductInput) -> TrainProductResult:
         "model_version": MODEL_VERSION,
         "trained_at": datetime.now(timezone.utc).isoformat(),
         "feature_columns": FEATURE_COLUMNS,
+        "has_quantile_models": True,
         "residual_q10": round(q10, 4),
         "residual_q90": round(q90, 4),
         "metrics": best_metrics.model_dump(),
     }
     meta_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
+    improvement = round(
+        ((best_metrics.baseline_mape - best_metrics.mape) / max(best_metrics.baseline_mape or 1.0, 1e-6)) * 100.0,
+        1,
+    )
     return TrainProductResult(
         product_id=item.product_id,
         status="TRAINED",
         model_name=best_name,
         model_version=MODEL_VERSION,
         metrics=best_metrics,
-        message=f"Selected {best_name} via {n_splits}-fold TimeSeriesSplit (baseline MAPE: {best_metrics.baseline_mape}%).",
+        message=(
+            f"Selected {best_name} via {n_splits}-fold TimeSeriesSplit "
+            f"(MAPE {best_metrics.mape}% vs Naive {best_metrics.baseline_mape}%, {improvement:+.1f}% vs baseline)."
+        ),
     )

@@ -1,5 +1,6 @@
-import { BrainCircuit, Download, RefreshCw, Sparkles } from 'lucide-react';
+import { Activity, BrainCircuit, Download, RefreshCw, ShoppingCart, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
 import { erpApi } from '../api/endpoints';
 import { ForecastChart } from '../components/ForecastChart';
@@ -11,6 +12,7 @@ import { useUiStore } from '../store/uiStore';
 
 export function ForecastsPage() {
     const { canEdit } = useAuthRoles();
+    const navigate = useNavigate();
     const products = useErpStore((s) => s.catalogProducts);
     const fetchCatalogProducts = useErpStore((s) => s.fetchCatalogProducts);
     const invalidateDashboard = useErpStore((s) => s.invalidateDashboard);
@@ -21,6 +23,7 @@ export function ForecastsPage() {
     const setHorizonDays = useUiStore((s) => s.setForecastHorizonDays);
 
     const [forecastData, setForecastData] = useState(null);
+    const [accuracy, setAccuracy] = useState(null);
     const [loading, setLoading] = useState(false);
     const [training, setTraining] = useState(false);
     const [generating, setGenerating] = useState(false);
@@ -43,8 +46,12 @@ export function ForecastsPage() {
         setLoading(true);
         setError(null);
         try {
-            const res = await erpApi.getLatestForecast(selectedProductId, horizonDays);
+            const [res, accRes] = await Promise.all([
+                erpApi.getLatestForecast(selectedProductId, horizonDays),
+                erpApi.getForecastAccuracy(selectedProductId, horizonDays).catch(() => null),
+            ]);
             setForecastData(res);
+            setAccuracy(accRes);
         }
         catch (err) {
             setError(extractErrorMessage(err));
@@ -186,8 +193,25 @@ export function ForecastsPage() {
             </div>
             <div className="stat">
               <div className="stat-title text-[11px] uppercase">Procurement Signal</div>
-              <div className="my-1">
+              <div className="my-1 flex flex-wrap items-center gap-2">
                 {loading ? (<span className="font-mono text-sm font-semibold opacity-60">----</span>) : (<RecommendationBadge recommendation={forecastData.recommendation}/>)}
+                {canEdit && !loading && forecastData.recommendation && (<button
+                    type="button"
+                    onClick={() => navigate('/purchase-orders', {
+                      state: {
+                        prefillPo: {
+                          productId: selectedProductId,
+                          unitPrice: forecastData.currentPrice ?? undefined,
+                          sourceSignal: forecastData.recommendation,
+                          notes: forecastData.recommendationReason ?? '',
+                        },
+                      },
+                    })}
+                    className="btn btn-xs btn-outline border-primary/40 gap-1"
+                  >
+                    <ShoppingCart className="h-3 w-3 text-primary"/>
+                    Create Draft PO
+                  </button>)}
               </div>
               <div className="stat-desc whitespace-normal">
                 {loading ? '----' : (forecastData.recommendationReason ?? 'Generate forecast to compute advice.')}
@@ -218,6 +242,55 @@ export function ForecastsPage() {
                 </div>) : (<ForecastChart history={forecastData.history ?? []} forecasts={forecastData.forecasts} unit={forecastData.product.unit}/>)}
             </div>
           </div>
+
+          {accuracy && (<div className="card border border-base-content/10 bg-base-200 shadow">
+              <div className="card-body p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Activity className="h-4 w-4 text-primary"/>
+                    <h2 className="card-title text-sm">Live Model Accuracy &amp; Drift Monitor</h2>
+                  </div>
+                  <span className={`badge badge-sm font-semibold ${
+                    loading
+                      ? 'badge-ghost'
+                      : accuracy.driftStatus === 'HEALTHY'
+                          ? 'badge-success badge-soft'
+                          : accuracy.driftStatus === 'DRIFT_WARNING'
+                              ? 'badge-error badge-soft'
+                              : 'badge-warning badge-soft'
+                  }`}>
+                    {loading ? '----' : accuracy.driftStatus.replace(/_/g, ' ')}
+                  </span>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <div className="clay-surface p-3">
+                    <p className="text-[11px] uppercase opacity-65">Trained Validation MAPE</p>
+                    <p className="mt-1 text-base font-bold">
+                      {loading ? '----' : accuracy.trainedMape !== null ? `${accuracy.trainedMape}%` : '—'}
+                    </p>
+                  </div>
+                  <div className="clay-surface p-3">
+                    <p className="text-[11px] uppercase opacity-65">Live Realized MAPE</p>
+                    <p className="mt-1 text-base font-bold">
+                      {loading ? '----' : accuracy.realizedMape !== null ? `${accuracy.realizedMape}%` : 'Awaiting actuals'}
+                    </p>
+                  </div>
+                  <div className="clay-surface p-3">
+                    <p className="text-[11px] uppercase opacity-65">Live Realized MAE</p>
+                    <p className="mt-1 text-base font-bold">
+                      {loading ? '----' : accuracy.realizedMae !== null ? `₹${accuracy.realizedMae.toLocaleString('en-IN')}` : '—'}
+                    </p>
+                  </div>
+                  <div className="clay-surface p-3">
+                    <p className="text-[11px] uppercase opacity-65">Overlapping Days Scored</p>
+                    <p className="mt-1 text-base font-bold">
+                      {loading ? '----' : accuracy.overlapCount}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>)}
 
           {forecastData.forecasts.length > 0 && (<div className="card border border-base-content/10 bg-base-200 shadow">
               <div className="card-body p-5">

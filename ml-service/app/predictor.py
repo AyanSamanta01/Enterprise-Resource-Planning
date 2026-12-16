@@ -99,7 +99,16 @@ def generate_forecast(req: PredictRequest) -> PredictResponse:
         return _fallback_predict(req, daily_df)
 
     model_path, meta_path = _artifact_paths(req.product_id)
-    if not model_path.exists() or not meta_path.exists():
+    needs_retrain = not model_path.exists() or not meta_path.exists()
+    if not needs_retrain:
+        try:
+            existing_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if existing_meta.get("feature_columns") != FEATURE_COLUMNS:
+                needs_retrain = True
+        except Exception:
+            needs_retrain = True
+
+    if needs_retrain:
         train_product_model(
             TrainProductInput(
                 product_id=req.product_id,
@@ -111,14 +120,25 @@ def generate_forecast(req: PredictRequest) -> PredictResponse:
     if not model_path.exists() or not meta_path.exists():
         return _fallback_predict(req, daily_df)
 
-    model = joblib.load(model_path)
+    loaded = joblib.load(model_path)
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+
+    if isinstance(loaded, dict) and "point_model" in loaded:
+        point_model = loaded["point_model"]
+        q10_model = loaded.get("q10_model")
+        q90_model = loaded.get("q90_model")
+    else:
+        point_model = loaded
+        q10_model = None
+        q90_model = None
 
     q10 = float(meta["residual_q10"])
     q90 = float(meta["residual_q90"])
     metrics = ModelMetrics(**meta["metrics"])
 
     history_prices = daily_df["price"].tolist()
+    latest_quote_count = float(daily_df["quote_count"].iloc[-1]) if "quote_count" in daily_df.columns else 1.0
+    latest_spread_pct = float(daily_df["spread_pct"].iloc[-1]) if "spread_pct" in daily_df.columns else 0.0
     current_price = float(history_prices[-1])
     last_date = pd.to_datetime(daily_df["date"].iloc[-1])
 
@@ -130,18 +150,29 @@ def generate_forecast(req: PredictRequest) -> PredictResponse:
             target_date=target_date,
             history_prices=history_prices,
             inventory_context=req.inventory_context,
+            quote_count=latest_quote_count,
+            spread_pct=latest_spread_pct,
         )
         X_step = np.array([[feat_dict[col] for col in FEATURE_COLUMNS]], dtype=float)
-        pred_delta = float(model.predict(X_step)[0])
+        pred_delta = float(point_model.predict(X_step)[0])
 
         # Gentle horizon damping so recursive uncertainty remains bounded
         damping = 0.97 ** (h - 1)
-        next_price = max(1.0, history_prices[-1] + pred_delta * damping)
+        prev_step_price = history_prices[-1]
+        next_price = max(1.0, prev_step_price + pred_delta * damping)
         history_prices.append(next_price)
 
         scale = float(np.sqrt(h))
-        lower = max(1.0, next_price + q10 * scale)
-        upper = max(next_price, next_price + q90 * scale)
+        if q10_model is not None and q90_model is not None:
+            q10_delta = float(q10_model.predict(X_step)[0])
+            q90_delta = float(q90_model.predict(X_step)[0])
+            q_low_candidate = prev_step_price + min(q10_delta, pred_delta) * damping
+            q_high_candidate = prev_step_price + max(q90_delta, pred_delta) * damping
+            lower = max(1.0, min(next_price + q10 * scale, q_low_candidate - abs(q10) * 0.35 * max(0.0, scale - 1.0)))
+            upper = max(next_price, max(next_price + q90 * scale, q_high_candidate + abs(q90) * 0.35 * max(0.0, scale - 1.0)))
+        else:
+            lower = max(1.0, next_price + q10 * scale)
+            upper = max(next_price, next_price + q90 * scale)
 
         forecasts.append(
             ForecastPoint(

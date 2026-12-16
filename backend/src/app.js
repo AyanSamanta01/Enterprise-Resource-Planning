@@ -16,6 +16,7 @@ import { forecastsRoutes } from './modules/forecasts/forecasts.routes.js';
 import { inventoryRoutes } from './modules/inventory/inventory.routes.js';
 import { pricesRoutes } from './modules/prices/prices.routes.js';
 import { productsRoutes } from './modules/products/products.routes.js';
+import { purchaseOrdersRoutes } from './modules/purchase-orders/purchaseOrders.routes.js';
 import { reportsRoutes } from './modules/reports/reports.routes.js';
 import { suppliersRoutes } from './modules/suppliers/suppliers.routes.js';
 import { ApiError } from './utils/ApiError.js';
@@ -97,6 +98,7 @@ export function createApp() {
     app.use('/api/v1/auth', authRoutes);
     app.use('/api/v1/suppliers', suppliersRoutes);
     app.use('/api/v1/products', productsRoutes);
+    app.use('/api/v1/purchase-orders', purchaseOrdersRoutes);
     app.use('/api/v1/inventory', inventoryRoutes);
     app.use('/api/v1/prices', pricesRoutes);
     app.use('/api/v1/forecasts', forecastsRoutes);

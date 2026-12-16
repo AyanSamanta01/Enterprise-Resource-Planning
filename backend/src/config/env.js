@@ -16,6 +16,7 @@ const envSchema = z.object({
     JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
     ML_SERVICE_URL: z.string().url().default('http://127.0.0.1:8000'),
     ML_SERVICE_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+    ML_SERVICE_API_KEY: z.string().optional().default(''),
     CORS_ORIGIN: z.string().default('http://localhost:5173'),
     FRONTEND_URL: z.string().url().default('http://localhost:5173'),
     SMTP_HOST: z.string().default('smtp.gmail.com'),

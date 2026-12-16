@@ -112,6 +112,22 @@ export const openApiSpec = {
         '/forecasts/{productId}/latest': {
             get: { summary: 'Get latest stored forecast & history', responses: { '200': { description: 'Forecast' } } },
         },
+        '/forecasts/{productId}/accuracy': {
+            get: { summary: 'Evaluate live Predicted vs Actual MAPE & model drift', responses: { '200': { description: 'Accuracy & drift telemetry' } } },
+        },
+        '/purchase-orders': {
+            get: { summary: 'List purchase orders filtered by status or product', responses: { '200': { description: 'Purchase orders' } } },
+            post: { summary: 'Create DRAFT purchase order (ADMIN, MANAGER)', responses: { '201': { description: 'Draft PO created' } } },
+        },
+        '/purchase-orders/{id}/approve': {
+            post: { summary: 'Approve DRAFT purchase order (ADMIN, MANAGER)', responses: { '200': { description: 'PO approved' } } },
+        },
+        '/purchase-orders/{id}/receive': {
+            post: { summary: 'Receive APPROVED PO & restock inventory transactionally (ADMIN, MANAGER)', responses: { '200': { description: 'PO received & restocked' } } },
+        },
+        '/purchase-orders/{id}/cancel': {
+            post: { summary: 'Cancel DRAFT/APPROVED purchase order (ADMIN, MANAGER)', responses: { '200': { description: 'PO cancelled' } } },
+        },
         '/dashboard/kpis': {
             get: { summary: 'Aggregated ERP KPIs', responses: { '200': { description: 'KPIs' } } },
         },

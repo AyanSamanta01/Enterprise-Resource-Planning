@@ -475,4 +475,99 @@ export const forecastsService = {
             })),
         };
     },
+
+    async getAccuracy(productId, horizonDays) {
+        const [product, storedForecasts, registry] = await Promise.all([
+            ProductModel.findById(productId).lean(),
+            PriceForecastModel.find({ productId, horizonDays }).sort({ targetDate: 1 }).lean(),
+            MlModelRegistryModel.findOne({ productId }).lean(),
+        ]);
+
+        if (!product) {
+            throw ApiError.notFound('Product not found');
+        }
+
+        const trainedMape = registry?.metrics?.mape ?? storedForecasts[0]?.mape ?? null;
+        if (storedForecasts.length === 0) {
+            return {
+                productId,
+                horizonDays,
+                trainedMape,
+                realizedMae: null,
+                realizedMape: null,
+                overlapCount: 0,
+                driftStatus: 'AWAITING_FORECAST',
+                points: [],
+            };
+        }
+
+        const minDate = new Date(storedForecasts[0].targetDate);
+        minDate.setUTCHours(0, 0, 0, 0);
+        const maxDate = new Date(storedForecasts[storedForecasts.length - 1].targetDate);
+        maxDate.setUTCHours(23, 59, 59, 999);
+
+        const actualRows = await PriceHistoryModel.find({
+            productId,
+            recordedAt: { $gte: minDate, $lte: maxDate },
+        })
+            .sort({ recordedAt: 1 })
+            .select('price recordedAt')
+            .lean();
+
+        const actualByDay = new Map();
+        for (const row of actualRows) {
+            const day = new Date(row.recordedAt).toISOString().slice(0, 10);
+            const bucket = actualByDay.get(day) ?? [];
+            bucket.push(row.price);
+            actualByDay.set(day, bucket);
+        }
+
+        const matchedPoints = [];
+        for (const fc of storedForecasts) {
+            const day = new Date(fc.targetDate).toISOString().slice(0, 10);
+            const vals = actualByDay.get(day);
+            if (!vals || vals.length === 0)
+                continue;
+            const actualPrice = Number((vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(2));
+            const absErr = Math.abs(actualPrice - fc.predictedPrice);
+            const pctErr = actualPrice > 0 ? Number(((absErr / actualPrice) * 100).toFixed(2)) : 0;
+            matchedPoints.push({
+                date: day,
+                predictedPrice: fc.predictedPrice,
+                actualPrice,
+                lowerBound: fc.lowerBound,
+                upperBound: fc.upperBound,
+                errorPct: pctErr,
+            });
+        }
+
+        if (matchedPoints.length === 0) {
+            return {
+                productId,
+                horizonDays,
+                trainedMape,
+                realizedMae: null,
+                realizedMape: null,
+                overlapCount: 0,
+                driftStatus: 'AWAITING_ACTUALS',
+                points: [],
+            };
+        }
+
+        const realizedMae = Number((matchedPoints.reduce((s, p) => s + Math.abs(p.actualPrice - p.predictedPrice), 0) / matchedPoints.length).toFixed(2));
+        const realizedMape = Number((matchedPoints.reduce((s, p) => s + p.errorPct, 0) / matchedPoints.length).toFixed(2));
+        const driftThreshold = trainedMape !== null ? Math.max(5, trainedMape * 1.6) : 8;
+        const driftStatus = realizedMape > driftThreshold ? 'DRIFT_WARNING' : 'HEALTHY';
+
+        return {
+            productId,
+            horizonDays,
+            trainedMape,
+            realizedMae,
+            realizedMape,
+            overlapCount: matchedPoints.length,
+            driftStatus,
+            points: matchedPoints,
+        };
+    },
 };

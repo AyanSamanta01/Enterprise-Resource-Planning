@@ -209,11 +209,9 @@
 @keyframes pageWaveEnter {
   0% {
     opacity: 0;
-    transform: translateY(8px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -310,6 +308,10 @@
   }
 }
 
+.erp-clay-shell .modal {
+  z-index: 80;
+}
+
 .erp-clay-shell .card,
 .erp-clay-shell .stats,
 .erp-clay-shell .modal-box {
@@ -319,6 +321,10 @@
   backdrop-filter: var(--clay-glass-blur);
   -webkit-backdrop-filter: var(--clay-glass-blur);
   box-shadow: var(--clay-shadow);
+}
+
+.erp-clay-shell .modal-box {
+  background: var(--clay-control-bg);
 }
 
 .erp-clay-shell .stat {

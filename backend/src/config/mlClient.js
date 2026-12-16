@@ -20,6 +20,7 @@ async function fetchWithRetry(path, options = {}, timeoutMs = env.ML_SERVICE_TIM
                 ...options,
                 headers: {
                     'Content-Type': 'application/json',
+                    ...(env.ML_SERVICE_API_KEY ? { 'X-Internal-API-Key': env.ML_SERVICE_API_KEY } : {}),
                     ...(options.headers ?? {}),
                 },
                 signal: AbortSignal.timeout(timeoutMs),

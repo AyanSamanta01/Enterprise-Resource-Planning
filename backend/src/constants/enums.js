@@ -34,3 +34,10 @@ export const Recommendation = Object.freeze({
   WAIT: 'WAIT',
   HOLD: 'HOLD',
 });
+
+export const PurchaseOrderStatus = Object.freeze({
+  DRAFT: 'DRAFT',
+  APPROVED: 'APPROVED',
+  RECEIVED: 'RECEIVED',
+  CANCELLED: 'CANCELLED',
+});

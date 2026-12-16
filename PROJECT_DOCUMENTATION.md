@@ -59,7 +59,7 @@ The system separates UI presentation, ERP business transactions, and numerical M
 flowchart LR
     U["Browser User (ADMIN / MANAGER / VIEWER)"] --> FE["React 19 + Vite Frontend (Tailwind v4 + DaisyUI v5 + Zustand + Recharts)"]
     FE -->|"REST JSON + JWT Bearer Token (/api/v1)"| BE["Node.js + Express.js Backend (JavaScript ESM + Mongoose ODM + Zod + Cron)"]
-    BE -->|"ACID Transactions + Queries + Model Registry"| DB[("MongoDB Atlas Cloud (11 Collections + Indexes)")]
+    BE -->|"ACID Transactions + Queries + Model Registry"| DB[("MongoDB Atlas Cloud (12 Collections + Indexes)")]
     BE -->|"HTTP POST /train & /predict (Retry + Timeout + Fallback)"| ML["Python 3.12 FastAPI ML Service (scikit-learn + pandas + joblib)"]
     ML -->|"Save & Load .joblib + .meta.json"| ART[("ml-service/artifacts/")]
     BE -->|"24h Verification Links"| MAIL["Gmail Delivery (Apps Script Webhook / SMTP)"]
@@ -69,9 +69,9 @@ flowchart LR
 
 | Layer | Technologies Used | Key Responsibilities |
 |---|---|---|
-| **Frontend (`frontend/`)** | React 19 (JavaScript `.jsx`/`.js`), Vite 7, Tailwind CSS v4, DaisyUI v5, Zustand, React Hook Form + Zod, Recharts, Axios, Lucide Icons | Liquid Glass auth (`LoginPage`, `VerifyEmailPage`), Hybrid Claymorphism + Frosted Glassmorphism ERP shell (`.erp-clay-shell`), Dark (`night`) & Light (`corporate`) themes, `WaveLoader` transitions, interactive charts, role-gated views |
-| **Backend (`backend/`)** | Node.js (ESM), Express.js, Mongoose ODM, MongoDB Atlas, `bcryptjs`, `jsonwebtoken`, Zod, `node-cron`, `compression`, `helmet`, `express-rate-limit`, Vitest + Supertest | Auth & refresh token rotation, Admin approval workflow, Gmail verification, RBAC middleware, ACID transactions (`session.withTransaction`), TTL cache, OpenAPI 3.0.3 spec, CSV exports (`inventory.csv`, `forecasts.csv`, `audit-logs/export.csv`) |
-| **ML Service (`ml-service/`)** | Python 3.12, FastAPI, Pydantic v2, `scikit-learn`, `pandas`, `numpy`, `joblib`, optional `lightgbm` | Causal daily resampling, 23 engineered features, `TimeSeriesSplit` cross-validation, drift-residual training, quantile confidence bands, procurement signal generation |
+| **Frontend (`frontend/`)** | React 19 (JavaScript `.jsx`/`.js`), Vite 7, Tailwind CSS v4, DaisyUI v5, Zustand, React Hook Form + Zod, Recharts, Axios, Lucide Icons | Liquid Glass auth (`LoginPage`, `VerifyEmailPage`), Hybrid Claymorphism + Frosted Glassmorphism ERP shell (`.erp-clay-shell`), Dark (`night`) & Light (`corporate`) themes, `WaveLoader` transitions, `PurchaseOrdersPage`, Live ML Accuracy/Drift Monitor, interactive charts, role-gated views |
+| **Backend (`backend/`)** | Node.js (ESM), Express.js, Mongoose ODM, MongoDB Atlas, `bcryptjs`, `jsonwebtoken`, Zod, `node-cron`, `compression`, `helmet`, `express-rate-limit`, Vitest + Supertest | Auth & refresh token rotation, Admin approval workflow, Gmail verification, RBAC middleware, ACID transactions (`PurchaseOrder` goods receipt & inventory), live forecast drift evaluation (`/forecasts/:productId/accuracy`), TTL cache, OpenAPI 3.0.3 spec, CSV exports (`inventory.csv`, `forecasts.csv`, `audit-logs/export.csv`) |
+| **ML Service (`ml-service/` — v2.0.0)** | Python 3.12, FastAPI, Pydantic v2, `scikit-learn`, `pandas`, `numpy`, `joblib`, optional `lightgbm` | Causal daily resampling, `31` engineered features, `TimeSeriesSplit` cross-validation, top-2 ensemble blending, drift-residual training, asymmetric `P10`/`P90` quantile intervals, procurement signals, optional `X-Internal-API-Key` guard, `unittest` suite |
 
 ---
 
@@ -133,6 +133,8 @@ erDiagram
     SUPPLIERS ||--o{ INVENTORY_ITEMS : supplies
     PRODUCTS ||--o{ INVENTORY_MOVEMENTS : tracks
     SUPPLIERS ||--o{ INVENTORY_MOVEMENTS : involved_in
+    PRODUCTS ||--o{ PURCHASE_ORDERS : ordered_for
+    SUPPLIERS ||--o{ PURCHASE_ORDERS : fulfills
     PRODUCTS ||--o{ PRICE_HISTORY : priced_at
     SUPPLIERS ||--o{ PRICE_HISTORY : quotes
     PRODUCTS ||--o{ PRICE_FORECASTS : predicts
@@ -150,6 +152,7 @@ erDiagram
 | `products` | `sku`, `name`, `category`, `unit`, `reorderLevel`, `targetSafetyStock` | Unique `sku`, indexed `category`, text index on `name`, `sku`, `category` |
 | `inventory_items` | `productId`, `supplierId`, `availableQty`, `reservedQty`, `unitCost`, `availabilityStatus`, `lastRestockedAt` | Compound unique index `{ productId: 1, supplierId: 1 }` |
 | `inventory_movements` | `productId`, `supplierId`, `changeQty`, `movementType`, `reason`, `performedBy` | Index `{ productId: 1, createdAt: -1 }` |
+| `purchase_orders` | `poNumber`, `productId`, `supplierId`, `quantity`, `unitPrice`, `totalAmount`, `status`, `sourceSignal`, `approvedBy`, `receivedBy` | Unique `poNumber`, `{ status: 1, createdAt: -1 }`, `{ productId: 1, createdAt: -1 }` |
 | `price_history` | `productId`, `supplierId`, `price`, `currency`, `sourceType`, `recordedAt` | `{ productId: 1, recordedAt: -1 }`, `{ productId: 1, supplierId: 1, recordedAt: -1 }` |
 | `price_forecasts` | `productId`, `horizonDays`, `targetDate`, `predictedPrice`, `lowerBound`, `upperBound`, `modelName`, `modelVersion`, `mape`, `recommendation` | `{ productId: 1, targetDate: 1 }`, `{ productId: 1, horizonDays: 1, targetDate: 1 }` |
 | `ml_model_registry` | `productId`, `productName`, `status`, `modelName`, `modelVersion`, `artifactPath`, `metrics`, `trainedAt` | Unique `productId` |
@@ -164,14 +167,14 @@ erDiagram
 2. Missing calendar dates are reindexed daily (`freq="D"`) and forward-filled **strictly causally** (`ffill(limit=7).ffill()`) so future observations never leak backward into training rows.
 3. All rolling and momentum features are shifted by 1 step (`shift(1)`) relative to the prediction target.
 
-### 7.2 Engineered Features (`23` Columns in `FEATURE_COLUMNS`)
+### 7.2 Engineered Features (`31` Columns in `FEATURE_COLUMNS`)
 * **Lags:** `lag_1`, `lag_3`, `lag_7`, `lag_14`, `lag_30`
-* **Rolling Statistics:** `roll_mean_7`, `roll_std_7`, `roll_mean_14`, `roll_mean_30`, `roll_min_14`, `roll_max_14`
-* **Momentum & Ratio:** `pct_change_1d`, `pct_change_7d`, `price_to_roll_mean_14`
-* **Calendar & Cyclical Seasonality:** `day_of_week`, `day_of_month`, `month`, `is_weekend`, `sin_day_of_year`, `cos_day_of_year`
-* **Supply & Inventory Context:** `available_qty`, `stock_to_reorder_ratio`, `supplier_count`
+* **Rolling & Exponential Moving Statistics:** `roll_mean_7`, `roll_std_7`, `roll_mean_14`, `roll_mean_30`, `roll_min_14`, `roll_max_14`, `ema_7`, `ema_14`, `volatility_14`
+* **Momentum, Dispersion & Return Ratios:** `momentum_slope_7`, `pct_change_1d`, `pct_change_7d`, `price_to_roll_mean_14`, `quote_count`, `spread_pct`
+* **Calendar & Procurement Cycle Seasonality:** `day_of_week`, `day_of_month`, `month`, `is_weekend`, `is_month_start`, `is_month_end`, `sin_day_of_year`, `cos_day_of_year`
+* **Supply & Availability Context:** `available_qty`, `stock_to_reorder_ratio`, `supplier_count`
 
-### 7.3 Drift-Residual Target & Walk-Forward Validation (`trainer.py`)
+### 7.3 Drift-Residual Target, Ensembling & Walk-Forward Validation (`trainer.py` — v2.0.0)
 * **Target Variable:** Instead of predicting raw price levels directly (which causes tree models to clip or flatten on trending series), models predict the daily **drift residual**:  
   $$\Delta y_t = P_t - P_{t-1}$$  
   and reconstruct price via $\hat{P}_t = \max(1.0,\; P_{t-1} + \widehat{\Delta y_t})$.
@@ -182,10 +185,12 @@ erDiagram
   3. `RandomForestRegressor`
   4. `RidgeDriftRegressor` (`StandardScaler` + `Ridge(alpha=5.0)`)
   5. `LightGBMRegressor` (automatically included when `lightgbm` is installed)
-* **Baseline Benchmark & Winner Selection:** Computes out-of-fold **MAE**, **RMSE**, **MAPE**, and **Directional Accuracy** against a **Naive (`lag_1`) baseline**, selects the lowest-RMSE estimator, refits on full data, computes empirical **10th (`q10`) and 90th (`q90`) validation residual quantiles**, and saves `.joblib` + `.meta.json` artifacts.
+  6. `WeightedTop2Ensemble` (`60% / 40%` `VotingRegressor` blend of top-2 estimators, promoted automatically when out-of-fold ensemble RMSE beats all single estimators)
+* **Baseline Benchmark & Quantile Bundles:** Computes out-of-fold **MAE**, **RMSE**, **MAPE**, and **Directional Accuracy** against a **Naive (`lag_1`) baseline**, trains dedicated **asymmetric P10/P90 quantile regressors** (`HistGradientBoostingRegressor(loss="quantile")`) alongside empirical validation residual quantiles (`residual_q10`, `residual_q90`), and saves the bundle in `.joblib` + `.meta.json`.
 
-### 7.4 Multi-Step Forecasting & Procurement Signal Formula (`predictor.py`)
-* Generates `h = 1..horizon_days` predictions recursively with horizon damping and $\sqrt{h}$-scaled prediction bands (`lower_bound`, `upper_bound`).
+### 7.4 Multi-Step Forecasting, Drift Telemetry & Procurement Signal Formula (`predictor.py`)
+* Generates `h = 1..horizon_days` predictions recursively with horizon damping and asymmetric quantile + $\sqrt{h}$-scaled prediction bands (`lower_bound`, `upper_bound`).
+* **Live Accuracy & Drift Evaluation (`GET /api/v1/forecasts/:productId/accuracy`):** Matches stored `PriceForecast` predictions against incoming actual `PriceHistory` prices on overlapping dates, computing **Live Realized MAE/MAPE** and raising `DRIFT_WARNING` when accuracy degrades beyond threshold.
 * Computes the procurement recommendation threshold:  
   $$\tau = \max(3.0\%,\; 0.5 \times \text{MAPE})$$  
   and compares predicted horizon mean price $\bar{P}_{\text{pred}}$ against current price $P_{\text{current}}$:
@@ -213,7 +218,9 @@ erDiagram
 ### 8.2 Verification & Automated Test Suite
 * **Backend Unit & Integration Tests (`cd backend; npm test`):**
   * `tests/unit.test.js`: `5` unit tests (ObjectId validation, availability thresholds, cache TTL/invalidation, pagination metadata, CSV escaping).
-  * `tests/api.test.js`: `10` integration tests against live MongoDB Atlas (CORS preflight, OpenAPI 3.0.3 spec, 401/400/404 handling, RBAC 403 enforcement, refresh token rotation, ACID inventory movements/reservations, prices/forecasts/CSV reports, Admin approval workflow & self-role lock, profile update/account deletion, and date-ranged Audit CSV export).
+  * `tests/api.test.js`: `11` integration tests against live MongoDB Atlas (CORS preflight, OpenAPI 3.0.3 spec, 401/400/404 handling, RBAC 403 enforcement, refresh token rotation, ACID inventory movements/reservations, prices/forecasts/CSV reports, Admin approval workflow & self-role lock, profile update/account deletion, date-ranged Audit CSV export, Purchase Order `DRAFT -> APPROVED -> RECEIVED` ACID restock lifecycle, and live Forecast Accuracy/Drift evaluation).
+* **Python ML Service Tests (`cd ml-service; python -m unittest discover -s tests -v`):**
+  * `tests/test_ml_service.py`: `4` unit tests verifying causal resampling & 31-feature engineering without NaNs/leakage, sparse fallback (<35 samples), v2.0.0 ensemble + quantile regressor training with monotonic `P10 <= P50 <= P90` prediction bands, and `X-Internal-API-Key` validation.
 * **Frontend Production Build (`cd frontend; npm run build`):** Verified zero bundle errors across Vite 7 + React 19 production builds.
 
 ---
@@ -222,22 +229,13 @@ erDiagram
 
 To scale **PulseERP** from its current production-grade Academic/MVP foundation into a full multi-enterprise platform, the following enhancements are planned:
 
-### 9.1 ERP Domain & Procurement Automation
-1. **Automated Purchase Orders (PO) & Goods Receipt Notes (GRN):** One-click conversion of an ML `BUY_NOW` recommendation into a draft Purchase Order assigned to the highest-ranked **Best Quote** vendor, closing the loop into `RESTOCK` movements upon GRN confirmation.
-2. **Multi-Warehouse & Multi-Tenant Architecture:** Introduce `warehouseId` and `organizationId` scoping so regional plants/branches track localized stock availability and freight-adjusted landed prices.
-3. **Supplier Portal & Automated Price Feeds:** Allow verified vendors to submit live price quotes directly via authenticated webhooks or scheduled CSV/API feeds, updating `price_history` automatically.
-4. **GST / Tax Invoicing & FIFO Inventory Valuation:** Compute weighted-average/FIFO stock valuation and generate tax-compliant procurement invoices.
-
-### 9.2 Machine Learning & MLOps Upgrades
-5. **Direct Multi-Horizon Quantile Models & Conformal Prediction:** Train direct `7D`/`14D`/`30D` estimators with quantile loss (`loss="quantile"` for `P10`, `P50`, `P90`) and Conformal Calibration (`MAPIE`) to eliminate multi-step recursive error accumulation.
-6. **Richer Exogenous Signals:** Incorporate existing `quote_count` and `spread_pct` vendor dispersion metrics directly into `FEATURE_COLUMNS`, add historical daily stock-to-reorder time series, Indian holiday/festival calendars, and macro commodity/USD-INR indicators.
-7. **Live Drift Monitoring ("Predicted vs. Actual" Tracker):** Periodically score previously stored `PriceForecast` predictions against incoming `PriceHistory` actuals, plot live realized accuracy in `ForecastsPage`, and auto-retrain models when drift exceeds a configurable MAPE threshold.
-8. **Automated Per-Product Hyperparameter Tuning:** Integrate `Optuna` inside `TimeSeriesSplit` for per-SKU model tuning and add `statsforecast` (AutoARIMA / AutoETS) + `LightGBM` ensembling.
-
-### 9.3 Infrastructure, Security & Observability
-9. **Distributed Queue & Caching (`Redis` + `BullMQ`):** Offload batch ML retraining and bulk email notifications from in-process `node-cron` to Redis-backed worker queues, enabling horizontal backend scaling.
-10. **Internal Service Authentication & `httpOnly` Refresh Cookies:** Secure backend-to-ML calls with mutual API keys (`X-Internal-API-Key`) and store refresh tokens in `httpOnly; Secure; SameSite=Strict` cookies.
-11. **End-to-End CI/CD & Telemetry:** Add `pytest` unit tests for `ml-service/`, Playwright E2E + React Testing Library specs for `frontend/`, GitHub Actions CI pipelines, and OpenTelemetry/Prometheus monitoring.
+### 9.1 Implemented Upgrade Milestones + Remaining Enterprise Roadmap
+1. **Completed — Automated Purchase Orders (PO) & Goods Receipt Notes (GRN):** `PurchaseOrder` module + `PurchaseOrdersPage` supporting `DRAFT -> APPROVED -> RECEIVED` (with atomic ACID inventory restocking) and one-click pre-fill from ML `BUY_NOW` signals and Best Quote vendor pricing.
+2. **Completed — ML v2.0.0 Quantile Ensemble & Live Drift Monitor:** `31` causal features (including quote dispersion, EWMA, volatility, procurement month cycles), `WeightedTop2Ensemble` blending, asymmetric `P10`/`P90` quantile regressors, and live `Predicted vs Actual` accuracy/drift telemetry (`/api/v1/forecasts/:productId/accuracy`).
+3. **Future — Multi-Warehouse & Multi-Tenant Isolation:** Introduce `warehouseId` and `organizationId` scoping so regional plants/branches track localized stock availability and freight-adjusted landed prices.
+4. **Future — Live Supplier Portal & Macro Commodity Feeds:** Allow verified vendors to submit automated API/CSV quotes and ingest macro indicators (USD/INR, energy/commodity indices).
+5. **Future — Conformal Calibration, `Optuna` Tuning & `statsforecast` Ensembles:** Wrap quantile models with `MAPIE` conformal guarantees and automated per-SKU hyperparameter search.
+6. **Future — Distributed Scaling & Full E2E Observability:** Redis distributed cache + BullMQ background ML worker queues, `httpOnly` refresh cookies, Playwright frontend E2E tests, and OpenTelemetry/Prometheus telemetry.
 
 ---
 

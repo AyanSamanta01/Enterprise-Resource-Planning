@@ -192,6 +192,39 @@ export const erpApi = {
         return res.data.data;
     },
 
+    async getForecastAccuracy(productId, horizonDays = 14) {
+        const res = await apiClient.get(`/forecasts/${productId}/accuracy`, {
+            params: { horizonDays },
+        });
+        return res.data.data;
+    },
+
+    // Purchase Orders
+    async listPurchaseOrders(params) {
+        const res = await apiClient.get('/purchase-orders', { params });
+        return res.data.data;
+    },
+
+    async createPurchaseOrder(payload) {
+        const res = await apiClient.post('/purchase-orders', payload);
+        return res.data.data;
+    },
+
+    async approvePurchaseOrder(id) {
+        const res = await apiClient.post(`/purchase-orders/${id}/approve`);
+        return res.data.data;
+    },
+
+    async receivePurchaseOrder(id) {
+        const res = await apiClient.post(`/purchase-orders/${id}/receive`);
+        return res.data.data;
+    },
+
+    async cancelPurchaseOrder(id) {
+        const res = await apiClient.post(`/purchase-orders/${id}/cancel`);
+        return res.data.data;
+    },
+
     // Dashboard & Audit
     async getDashboardKpis() {
         const res = await apiClient.get('/dashboard/kpis');

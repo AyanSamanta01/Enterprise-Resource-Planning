@@ -1,4 +1,4 @@
-import { Activity, BarChart3, Bell, Box, IndianRupee, Lock, LogOut, Settings, ShieldCheck, TrendingUp } from 'lucide-react';
+import { Activity, BarChart3, Bell, Box, IndianRupee, Lock, LogOut, Settings, ShieldCheck, ShoppingCart, TrendingUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
@@ -11,6 +11,7 @@ const NAV_ITEMS = [
     { to: '/products', label: 'Products & Inventory', icon: Box },
     { to: '/prices', label: 'Market Prices', icon: IndianRupee },
     { to: '/forecasts', label: 'Price Forecasting', icon: TrendingUp },
+    { to: '/purchase-orders', label: 'Purchase Orders', icon: ShoppingCart },
     { to: '/admin', label: 'System & Audit', icon: ShieldCheck, adminOnly: true },
     { to: '/settings', label: 'Account Settings', icon: Settings },
 ];

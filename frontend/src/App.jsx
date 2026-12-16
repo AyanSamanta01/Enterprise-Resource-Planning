@@ -10,6 +10,7 @@ import { ForecastsPage } from './pages/ForecastsPage';
 import { LoginPage } from './pages/LoginPage';
 import { PricesPage } from './pages/PricesPage';
 import { ProductsPage } from './pages/ProductsPage';
+import { PurchaseOrdersPage } from './pages/PurchaseOrdersPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { useAuthStore } from './store/authStore';
 import { useToastStore } from './store/toastStore';
@@ -107,6 +108,7 @@ export function App() {
           <Route path="products" element={<ProductsPage />}/>
           <Route path="prices" element={<PricesPage />}/>
           <Route path="forecasts" element={<ForecastsPage />}/>
+          <Route path="purchase-orders" element={<PurchaseOrdersPage />}/>
           <Route path="admin" element={<AdminPage />}/>
           <Route path="settings" element={<AccountSettingsPage />}/>
         </Route>

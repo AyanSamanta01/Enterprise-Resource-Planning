@@ -9,6 +9,7 @@ import { MlModelRegistryModel } from '../models/MlModelRegistry.js';
 import { PriceForecastModel } from '../models/PriceForecast.js';
 import { PriceHistoryModel } from '../models/PriceHistory.js';
 import { ProductModel } from '../models/Product.js';
+import { PurchaseOrderModel } from '../models/PurchaseOrder.js';
 import { RefreshTokenModel } from '../models/RefreshToken.js';
 import { SupplierModel } from '../models/Supplier.js';
 import { UserModel } from '../models/User.js';
@@ -26,6 +27,7 @@ export async function syncAllIndexes() {
         PriceForecastModel.syncIndexes(),
         AuditLogModel.syncIndexes(),
         MlModelRegistryModel.syncIndexes(),
+        PurchaseOrderModel.syncIndexes(),
     ]);
 }
 

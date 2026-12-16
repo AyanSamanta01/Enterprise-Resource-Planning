@@ -748,14 +748,5 @@ export function AdminPage() {
             </div>
           </div>
         </div>)}
-
-      <div className="card border border-base-content/10 bg-base-200 p-5 text-xs opacity-80">
-        <p className="font-semibold">
-          B.Tech CSE Final Year Project (Group 49) — Internal Guide: Prof. Banani Saha
-        </p>
-        <p className="mt-1">
-          Team: Ronit Rajak · Akash Paul · Suman Bera · Sahel Mallick · Roshni Shaw
-        </p>
-      </div>
     </div>);
 }

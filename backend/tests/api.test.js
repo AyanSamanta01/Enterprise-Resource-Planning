@@ -6,7 +6,14 @@ import { createApp } from '../src/app.js';
 import { connectDatabase, disconnectDatabase } from '../src/config/db.js';
 import { env } from '../src/config/env.js';
 import { EmailVerificationTokenModel } from '../src/models/EmailVerificationToken.js';
+import { InventoryItemModel } from '../src/models/InventoryItem.js';
+import { InventoryMovementModel } from '../src/models/InventoryMovement.js';
+import { PriceForecastModel } from '../src/models/PriceForecast.js';
+import { PriceHistoryModel } from '../src/models/PriceHistory.js';
+import { ProductModel } from '../src/models/Product.js';
+import { PurchaseOrderModel } from '../src/models/PurchaseOrder.js';
 import { RefreshTokenModel } from '../src/models/RefreshToken.js';
+import { SupplierModel } from '../src/models/Supplier.js';
 import { UserModel } from '../src/models/User.js';
 import { Role } from '../src/constants/enums.js';
 
@@ -508,5 +515,123 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
                 .set('Authorization', `Bearer ${adminToken}`);
             expect(invalidRangeRes.status).toBe(400);
         }, 15000);
+
+        it('executes Purchase Order lifecycle (DRAFT -> APPROVED -> RECEIVED ACID restock) and forecast accuracy evaluation', async () => {
+            const adminLogin = await request(app)
+                .post('/api/v1/auth/login')
+                .send({ email: adminEmail, password: adminPass });
+            expect(adminLogin.status).toBe(200);
+            const authHeader = { Authorization: `Bearer ${adminLogin.body.data.tokens.accessToken}` };
+
+            const suffix = Date.now();
+            let supplierId;
+            let productId;
+            let poId;
+
+            try {
+                const supRes = await request(app)
+                    .post('/api/v1/suppliers')
+                    .set(authHeader)
+                    .send({
+                    name: `Vitest PO Vendor ${suffix}`,
+                    contactEmail: `po-${suffix}@vendor.local`,
+                    phone: '+91-9876543210',
+                    region: 'Pune',
+                    reliabilityScore: 0.94,
+                });
+                expect(supRes.status).toBe(201);
+                supplierId = supRes.body.data.id;
+
+                const prodRes = await request(app)
+                    .post('/api/v1/products')
+                    .set(authHeader)
+                    .send({
+                    sku: `VITEST-PO-${suffix}`,
+                    name: `Vitest PO Copper ${suffix}`,
+                    category: 'Metals',
+                    unit: 'kg',
+                    reorderLevel: 40,
+                    targetSafetyStock: 150,
+                });
+                expect(prodRes.status).toBe(201);
+                productId = prodRes.body.data.id;
+
+                // Seed historical + overlapping forecast/actual day to verify live accuracy telemetry
+                const todayStr = new Date().toISOString().slice(0, 10);
+                await PriceHistoryModel.create({
+                    productId,
+                    supplierId,
+                    price: 920,
+                    sourceType: 'MANUAL_ENTRY',
+                    recordedAt: new Date(`${todayStr}T10:00:00.000Z`),
+                });
+                await PriceForecastModel.create({
+                    productId,
+                    horizonDays: 14,
+                    targetDate: new Date(`${todayStr}T00:00:00.000Z`),
+                    predictedPrice: 900,
+                    lowerBound: 880,
+                    upperBound: 925,
+                    modelName: 'HistGradientBoostingRegressor',
+                    modelVersion: '2.0.0',
+                    mape: 3.5,
+                    recommendation: 'BUY_NOW',
+                });
+
+                const accRes = await request(app)
+                    .get(`/api/v1/forecasts/${productId}/accuracy?horizonDays=14`)
+                    .set(authHeader);
+                expect(accRes.status).toBe(200);
+                expect(accRes.body.data.overlapCount).toBe(1);
+                expect(accRes.body.data.realizedMae).toBe(20);
+                expect(accRes.body.data.driftStatus).toBe('HEALTHY');
+
+                const createPoRes = await request(app)
+                    .post('/api/v1/purchase-orders')
+                    .set(authHeader)
+                    .send({
+                    productId,
+                    supplierId,
+                    quantity: 85,
+                    unitPrice: 910,
+                    sourceSignal: 'BUY_NOW',
+                    notes: 'Auto-created from BUY_NOW signal',
+                });
+                expect(createPoRes.status).toBe(201);
+                expect(createPoRes.body.data.status).toBe('DRAFT');
+                expect(createPoRes.body.data.totalAmount).toBe(77350);
+                poId = createPoRes.body.data.id;
+
+                const approveRes = await request(app)
+                    .post(`/api/v1/purchase-orders/${poId}/approve`)
+                    .set(authHeader);
+                expect(approveRes.status).toBe(200);
+                expect(approveRes.body.data.status).toBe('APPROVED');
+
+                const receiveRes = await request(app)
+                    .post(`/api/v1/purchase-orders/${poId}/receive`)
+                    .set(authHeader);
+                expect(receiveRes.status).toBe(200);
+                expect(receiveRes.body.data.status).toBe('RECEIVED');
+
+                const invDoc = await InventoryItemModel.findOne({ productId, supplierId }).lean();
+                expect(invDoc).toBeTruthy();
+                expect(invDoc.availableQty).toBe(85);
+                expect(invDoc.availabilityStatus).toBe('IN_STOCK');
+            }
+            finally {
+                if (poId)
+                    await PurchaseOrderModel.deleteOne({ _id: poId });
+                if (productId) {
+                    await PriceForecastModel.deleteMany({ productId });
+                    await PriceHistoryModel.deleteMany({ productId });
+                    await InventoryMovementModel.deleteMany({ productId });
+                    await InventoryItemModel.deleteMany({ productId });
+                    await ProductModel.deleteOne({ _id: productId });
+                }
+                if (supplierId)
+                    await SupplierModel.deleteOne({ _id: supplierId });
+            }
+        }, 20000);
     });
 });

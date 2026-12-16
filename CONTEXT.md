@@ -29,15 +29,15 @@ The application uses a **three-tier decoupled architecture** so business/ERP log
 1. **Frontend (`React 19` + `JavaScript` + `Vite` + `Tailwind CSS v4` + `DaisyUI v5` + `Zustand` + `React Hook Form` + `Recharts`)**
    - State management via **Zustand** (`useAuthStore`, `useUiStore` with `persist`, `useErpStore` with KPI/catalog caching, `useToastStore` for top-of-page alerts).
    - Forms validated with **React Hook Form** + `@hookform/resolvers/zod`.
-   - Enterprise UI built with **DaisyUI v5**, Liquid Glass sliding auth (`LoginPage` & `VerifyEmailPage` unchanged), and a **subtle hybrid Claymorphism + Frosted Glassmorphism** authenticated ERP shell (`.erp-clay-shell` with frosted backdrops, subtle `0.65rem`–`0.85rem` rounded corners, solid high-contrast inputs/selects/options across both Dark `night` and Light `corporate` themes), full-width sticky top navigation bar with hamburger-to-cross animated full-height flush side drawer (`Layout`), route-change wave sweep & `WaveLoader` waveform loading states (including chart-only waveform loading with `----` metric placeholders on day-window changes in `PricesPage` and `ForecastsPage`), floating `UserProfileMenu` (first-letter avatar, `ThemeSlideToggle`, settings navigation, red hover-shine Sign Out), role-locked `System & Audit` access (`ADMIN` only; locked with `"You are not eligible for that"` notification for `MANAGER` & `VIEWER`), `AdminPage` (pending `MANAGER`/`ADMIN` registration approvals, fixed-column RBAC User Management with locked self-role, inline `Pending...` / `Apply` / `Cancel` -> `Role Active` staged updates, same-role warning feedback, and **Recent Audit Logs** top-right CSV **Export / Download** with `Date to Date`, `1 Month`, `3 Months`, `6 Months` durations), dedicated `AccountSettingsPage` (profile/address/DOB editing, locked role/email, password update, confirmed permanent account deletion), and **Recharts** historical vs. predicted price trajectory + confidence interval charts.
+   - Enterprise UI built with **DaisyUI v5**, Liquid Glass sliding auth (`LoginPage` & `VerifyEmailPage` unchanged), and a **subtle hybrid Claymorphism + Frosted Glassmorphism** authenticated ERP shell (`.erp-clay-shell` with frosted backdrops, subtle `0.65rem`–`0.85rem` rounded corners, solid high-contrast inputs/selects/options, viewport-centered modals above `z-50` navbars across both Dark `night` and Light `corporate` themes), full-width sticky top navigation bar with hamburger-to-cross animated full-height flush side drawer (`Layout`), route-change wave sweep & `WaveLoader` waveform loading states (including chart-only waveform loading with `----` metric placeholders on day-window changes in `PricesPage` and `ForecastsPage`), floating `UserProfileMenu` (first-letter avatar, `ThemeSlideToggle`, settings navigation, red hover-shine Sign Out), role-locked `System & Audit` access (`ADMIN` only; locked with `"You are not eligible for that"` notification for `MANAGER` & `VIEWER`), `PurchaseOrdersPage` (`DRAFT -> APPROVED -> RECEIVED` ACID restock workflow, Draft PO modal with live PO total, one-click pre-fill from `ForecastsPage` `BUY_NOW` signals & `PricesPage` vendor quotes), `ForecastsPage` Live Model Accuracy & Drift Monitor (`TRAINED MAPE` vs `Realized MAPE` & Drift status), `AdminPage` (pending `MANAGER`/`ADMIN` registration approvals, fixed-column RBAC User Management with locked self-role, inline `Pending...` / `Apply` / `Cancel` -> `Role Active` staged updates, same-role warning feedback, and **Recent Audit Logs** top-right CSV **Export / Download** with `Date to Date`, `1 Month`, `3 Months`, `6 Months` durations), dedicated `AccountSettingsPage` (profile/address/DOB editing, locked role/email, password update, confirmed permanent account deletion), and **Recharts** historical vs. predicted price trajectory + confidence interval charts.
 2. **Core ERP Backend (`Node.js` + `Express.js` + `JavaScript ESM` + `Mongoose` + `MongoDB Atlas`)**
    - REST API (`/api/v1/...`) with OpenAPI 3.0 contract (`GET /api/v1/openapi.json`).
    - JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), role-selected registration (`VIEWER` immediate verification email; `MANAGER`/`ADMIN` queued for Admin approval before verification email is sent via Google Apps Script HTTPS webhook `GMAIL_WEBHOOK_URL` or Nodemailer SMTP fallback `mailer.js`), 24h email verification (`email_verification_tokens`), logout revocation, self-service profile updates & permanent account deletion (`GET/PATCH/DELETE /api/v1/auth/me`), password change, and RBAC (`ADMIN`, `MANAGER`, `VIEWER`) with backend self-role modification block (`403`).
    - Zod schema validation (including 24-hex MongoDB ObjectId checks), Mongoose ACID transactions (`session.withTransaction`), TTL in-memory cache with prefix invalidation, `X-Request-Id` structured access logging, gzip `compression`, `helmet`, `cors`, auth rate limiting, and `node-cron` scheduled jobs.
    - Keeps trained `.joblib` artifacts on disk (`ml-service/artifacts/`) while persisting ML model metadata, versions, and metrics in MongoDB (`ml_model_registry`).
    - Calls the ML microservice over HTTP with `AbortSignal.timeout`, exponential backoff retries on 5xx/network failures (4xx errors fail fast), and a deterministic statistical fallback (`NODE_EWMA_TREND_FALLBACK`) if the ML service is offline.
-3. **Machine Learning Service (`Python 3.12` + `FastAPI` + `scikit-learn` + `pandas` + `numpy` + `joblib`)**
-   - Handles chronological daily resampling, causal feature engineering (`features.py`), `TimeSeriesSplit` walk-forward validation (`trainer.py`), multi-step recursive forecasting with residual quantile intervals (`predictor.py`), and `GET /health`, `POST /train`, `POST /predict` endpoints (`main.py`).
+3. **Machine Learning Service (`Python 3.12` + `FastAPI` + `scikit-learn` + `pandas` + `numpy` + `joblib` — v2.0.0)**
+   - Handles chronological daily resampling, `31` causal features (`features.py`), `TimeSeriesSplit` walk-forward validation + top-2 `VotingRegressor` ensemble blending (`trainer.py`), multi-step recursive forecasting with dedicated asymmetric `P10`/`P90` quantile intervals (`predictor.py`), optional `X-Internal-API-Key` header verification on `/train` & `/predict` (`main.py`), and `unittest` test coverage (`tests/test_ml_service.py`).
 
 ---
 
@@ -56,7 +56,7 @@ ERP/
 │   └── src/
 │       ├── api/               # Axios client (auto token refresh) & endpoints
 │       ├── components/        # Layout, WaveLoader, UserProfileMenu, ThemeSlideToggle, StatusBadge, RecommendationBadge, ForecastChart
-│       ├── pages/             # LoginPage, VerifyEmailPage, DashboardPage, ProductsPage, PricesPage, ForecastsPage, AdminPage, AccountSettingsPage
+│       ├── pages/             # LoginPage, VerifyEmailPage, DashboardPage, ProductsPage, PricesPage, ForecastsPage, PurchaseOrdersPage, AdminPage, AccountSettingsPage
 │       ├── store/             # Zustand stores (authStore.js, uiStore.js, erpStore.js, toastStore.js)
 │       ├── App.jsx
 │       ├── main.jsx
@@ -70,15 +70,16 @@ ERP/
 │       ├── config/            # env, db (Mongoose + ACID tx), logger, mailer, mlClient, openapi
 │       ├── constants/         # enums.js
 │       ├── middleware/        # auth, rbac, validate, requestContext, rateLimit, errorHandler
-│       ├── models/            # Mongoose schemas & indexes (User, RefreshToken, EmailVerificationToken, Supplier, Product, InventoryItem, InventoryMovement, PriceHistory, PriceForecast, AuditLog, MlModelRegistry)
+│       ├── models/            # Mongoose schemas & indexes (User, RefreshToken, EmailVerificationToken, Supplier, Product, InventoryItem, InventoryMovement, PurchaseOrder, PriceHistory, PriceForecast, AuditLog, MlModelRegistry)
 │       ├── seed/              # seed.js & syncIndexes.js
 │       ├── modules/
 │       │   ├── auth/          # register, verify-email, resend-verification, login, refresh rotation, logout, change-password, me (GET/PATCH/DELETE), users, approve/reject, users/role
 │       │   ├── suppliers/     # supplier CRUD & details
 │       │   ├── products/      # catalog CRUD, filters, search, sorting, pagination
+│       │   ├── purchase-orders/ # DRAFT -> APPROVED -> RECEIVED (ACID restock) / CANCELLED workflows
 │       │   ├── inventory/     # overview, movements ledger, transactional movements & reservations
 │       │   ├── prices/        # single & bulk price logging, history, vendor comparison
-│       │   ├── forecasts/     # ML training trigger, model registry, forecast generation & fallback, latest query
+│       │   ├── forecasts/     # ML training trigger, model registry, forecast generation & fallback, latest query, live accuracy/drift
 │       │   ├── dashboard/     # cached KPIs & summary metrics
 │       │   ├── audit/         # paginated/date-filtered audit trail queries & CSV export (/export.csv)
 │       │   └── reports/       # RFC-4180 CSV exports (inventory.csv, forecasts.csv)
@@ -86,13 +87,14 @@ ERP/
 │       ├── utils/             # ApiError, asyncHandler, availability, cache, pagination, csv, validation
 │       ├── app.js
 │       └── server.js
-└── ml-service/                # Python FastAPI ML forecasting service
+└── ml-service/                # Python FastAPI ML forecasting service (v2.0.0)
     ├── app/
-    │   ├── main.py            # FastAPI endpoints (/health, /train, /predict)
-    │   ├── features.py        # Daily median resampling, lags, rolling stats, calendar & supply features
-    │   ├── trainer.py         # TimeSeriesSplit validation, Naive benchmark, residual quantiles
-    │   ├── predictor.py       # Multi-step recursive forecast, intervals, fallback & recommendations
+    │   ├── main.py            # FastAPI endpoints (/health, /train, /predict) + optional X-Internal-API-Key guard
+    │   ├── features.py        # 31 causal features: median resampling, lags, rolling/EWMA, dispersion, calendar, supply
+    │   ├── trainer.py         # TimeSeriesSplit, top-2 ensemble blending, quantile regressors, Naive benchmark
+    │   ├── predictor.py       # Asymmetric P10/P50/P90 recursive forecast, intervals, fallback & recommendations
     │   └── schemas.py         # Pydantic v2 request/response models
+    ├── tests/                 # test_ml_service.py (unittest suite)
     ├── artifacts/             # Saved .joblib models & .meta.json metrics per product
     ├── data/                  # sample_prices.csv
     └── requirements.txt
@@ -110,6 +112,7 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
 - `products`: `_id`, `sku` (unique), `name`, `category` (indexed), `unit`, `reorderLevel`, `targetSafetyStock`, `createdAt`, `updatedAt` (text index on `name`, `sku`, `category`)
 - `inventory_items`: `_id`, `productId`, `supplierId`, `availableQty`, `reservedQty`, `unitCost`, `availabilityStatus` (`IN_STOCK` | `LOW_STOCK` | `OUT_OF_STOCK`), `lastRestockedAt`, `createdAt`, `updatedAt` (unique `{ productId: 1, supplierId: 1 }`)
 - `inventory_movements`: `_id`, `productId`, `supplierId`, `changeQty`, `movementType` (`RESTOCK` | `SALE_OR_ISSUE` | `ADJUSTMENT` | `RETURN`), `reason`, `performedBy`, `createdAt` (index `{ productId: 1, createdAt: -1 }`)
+- `purchase_orders`: `_id`, `poNumber` (unique), `productId`, `supplierId`, `quantity`, `unitPrice`, `totalAmount`, `status` (`DRAFT` | `APPROVED` | `RECEIVED` | `CANCELLED`), `sourceSignal`, `expectedDeliveryDate`, `notes`, `createdBy`, `approvedBy`, `receivedBy`, `approvedAt`, `receivedAt`, `createdAt`, `updatedAt` (indexes `{ status: 1, createdAt: -1 }`, `{ productId: 1, createdAt: -1 }`)
 - `price_history`: `_id`, `productId`, `supplierId` (nullable), `price`, `currency` (default `INR`), `sourceType` (`SUPPLIER_FEED` | `MARKET_SURVEY` | `MANUAL_ENTRY`), `recordedAt` (indexes `{ productId: 1, recordedAt: -1 }`, `{ productId: 1, supplierId: 1, recordedAt: -1 }`)
 - `price_forecasts`: `_id`, `productId`, `horizonDays`, `targetDate`, `predictedPrice`, `lowerBound`, `upperBound`, `modelName`, `modelVersion`, `mape`, `recommendation` (`BUY_NOW` | `WAIT` | `HOLD`), `createdAt` (indexes `{ productId: 1, targetDate: 1 }`, `{ productId: 1, horizonDays: 1, targetDate: 1 }`)
 - `ml_model_registry`: `_id`, `productId` (unique), `productName`, `status` (`TRAINED` | `FALLBACK`), `modelName`, `modelVersion`, `artifactPath`, `metrics` (`mae`, `rmse`, `mape`, `directionalAccuracy`, `baselineMape`, `sampleCount`), `trainedAt`, `createdAt`, `updatedAt`
@@ -179,6 +182,13 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
   - `POST /api/v1/forecasts/train` (`ADMIN`, `MANAGER` — trains/retrains via ML service and updates `ml_model_registry`)
   - `POST /api/v1/forecasts/:productId/generate` (`ADMIN`, `MANAGER` — stores & returns forecasts and updates `ml_model_registry`)
   - `GET /api/v1/forecasts/:productId/latest?horizonDays=14`
+  - `GET /api/v1/forecasts/:productId/accuracy?horizonDays=14` (live Predicted vs Actual MAE/MAPE & drift monitoring)
+- **Purchase Orders & Goods Receipt:**
+  - `GET /api/v1/purchase-orders` (list/filter POs by `status` / `productId`)
+  - `POST /api/v1/purchase-orders` (`ADMIN`, `MANAGER` — create `DRAFT` PO, including pre-fill from `BUY_NOW` signal or vendor quote)
+  - `POST /api/v1/purchase-orders/:id/approve` (`ADMIN`, `MANAGER` — `DRAFT` -> `APPROVED`)
+  - `POST /api/v1/purchase-orders/:id/receive` (`ADMIN`, `MANAGER` — `APPROVED` -> `RECEIVED` inside ACID transaction, restocking `inventory_items` & logging `RESTOCK` movement)
+  - `POST /api/v1/purchase-orders/:id/cancel` (`ADMIN`, `MANAGER` — cancel `DRAFT` or `APPROVED` PO)
 - **Dashboard, Audit & Reports:**
   - `GET /api/v1/dashboard/kpis`
   - `GET /api/v1/audit-logs` (`ADMIN`, `MANAGER` — supports `action`, `entityType`, `userId`, `duration`=`1m|3m|6m|custom`, `from`, `to`)
@@ -191,16 +201,16 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
 ## 8. Machine Learning Model Design (`ml-service/`)
 - **Data Hygiene & Resampling (`features.py`):**
   - Sorts series chronologically per product, aggregates same-day quotes via daily median price (+ min/max/spread), and reindexes missing calendar days using strictly causal forward-fill (no future leakage).
-- **Feature Engineering (`features.py`):**
+- **Feature Engineering (`features.py` — 31 causal features):**
   - Lag features: `lag_1`, `lag_3`, `lag_7`, `lag_14`, `lag_30`
-  - Rolling statistics on `shift(1)`: `roll_mean_7`, `roll_std_7`, `roll_mean_14`, `roll_mean_30`, `roll_min_14`, `roll_max_14`
-  - Momentum / return features on `shift(1)`: `pct_change_1d`, `pct_change_7d`, `price_to_roll_mean_14`
-  - Calendar & seasonality: `day_of_week`, `day_of_month`, `month`, `is_weekend`, `sin_day_of_year`, `cos_day_of_year`
+  - Rolling & EWMA statistics on `shift(1)`: `roll_mean_7`, `roll_std_7`, `roll_mean_14`, `roll_mean_30`, `roll_min_14`, `roll_max_14`, `ema_7`, `ema_14`, `volatility_14`
+  - Momentum / dispersion features: `momentum_slope_7`, `pct_change_1d`, `pct_change_7d`, `price_to_roll_mean_14`, `quote_count`, `spread_pct`
+  - Calendar & procurement cycle seasonality: `day_of_week`, `day_of_month`, `month`, `is_weekend`, `is_month_start`, `is_month_end`, `sin_day_of_year`, `cos_day_of_year`
   - Supply/availability context: `available_qty`, `stock_to_reorder_ratio`, `supplier_count`
-- **Walk-Forward Validation & Model Selection (`trainer.py`):**
+- **Walk-Forward Validation, Ensembling & Quantile Intervals (`trainer.py` — v2.0.0):**
   - Uses `TimeSeriesSplit` (never random split) benchmarked against a Naive (`lag_1`) baseline, tracking `MAE`, `RMSE`, `MAPE`, and `Directional Accuracy`.
-  - Evaluates `HistGradientBoostingRegressor`, `GradientBoostingRegressor`, `RandomForestRegressor`, `RidgeDriftRegressor` (plus `LightGBMRegressor` if installed) on drift-residual targets (`price - lag_1`) so multi-step forecasts don't flatten out.
-  - Persists `.joblib` models + `.meta.json` metadata including empirical 10th/90th validation residual quantiles (`residual_q10`, `residual_q90`).
+  - Evaluates `HistGradientBoostingRegressor`, `GradientBoostingRegressor`, `RandomForestRegressor`, `RidgeDriftRegressor` (plus `LightGBMRegressor` if installed) AND a `WeightedTop2Ensemble` (`60/40` `VotingRegressor` blend of top-2 estimators) on drift-residual targets (`price - lag_1`).
+  - Trains dedicated quantile regressors (`loss="quantile"`, `quantile=0.10` & `0.90`) alongside empirical residual quantiles (`residual_q10`, `residual_q90`) inside `.joblib` bundles + `.meta.json` metadata.
 - **Inference, Uncertainty & Procurement Signals (`predictor.py`):**
   - Multi-step recursive forecasting with horizon-damped deltas and `sqrt(h)`-scaled prediction intervals (`lower_bound`, `upper_bound`).
   - Falls back gracefully to `RollingTrendFallback` when a product has `< 35` daily observations.
@@ -220,6 +230,7 @@ JWT_ACCESS_EXPIRES_IN="15m"
 JWT_REFRESH_EXPIRES_IN="7d"
 ML_SERVICE_URL="http://127.0.0.1:8000"
 ML_SERVICE_TIMEOUT_MS=15000
+ML_SERVICE_API_KEY=""
 CORS_ORIGIN="http://localhost:5173"
 FRONTEND_URL="http://localhost:5173"
 SMTP_HOST="smtp.gmail.com"

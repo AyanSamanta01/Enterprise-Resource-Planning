@@ -1,7 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Award, Plus } from 'lucide-react';
+import { Award, Plus, ShoppingCart } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { useNavigate } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, } from 'recharts';
 import { z } from 'zod';
 import { extractErrorMessage } from '../api/client';
@@ -20,6 +21,7 @@ const logPriceSchema = z.object({
 
 export function PricesPage() {
     const { canEdit } = useAuthRoles();
+    const navigate = useNavigate();
     const products = useErpStore((s) => s.catalogProducts);
     const suppliers = useErpStore((s) => s.suppliers);
     const fetchCatalogProducts = useErpStore((s) => s.fetchCatalogProducts);
@@ -229,6 +231,7 @@ export function PricesPage() {
                   <th>Stock Available</th>
                   <th>Availability</th>
                   <th>Reliability</th>
+                  {canEdit && <th className="text-right">Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -256,6 +259,26 @@ export function PricesPage() {
                       <StatusBadge status={v.availabilityStatus}/>
                     </td>
                     <td>{loading ? '----' : `${Math.round(v.reliabilityScore * 100)}%`}</td>
+                    {canEdit && (<td className="text-right">
+                        {!loading && v.quotedPrice !== null && (<button
+                            type="button"
+                            onClick={() => navigate('/purchase-orders', {
+                              state: {
+                                prefillPo: {
+                                  productId: selectedProductId,
+                                  supplierId: v.supplierId,
+                                  unitPrice: v.quotedPrice,
+                                  sourceSignal: 'MANUAL',
+                                  notes: `Vendor quote from ${v.supplierName} (${v.region})`,
+                                },
+                              },
+                            })}
+                            className="btn btn-xs btn-outline border-primary/40 gap-1"
+                          >
+                            <ShoppingCart className="h-3 w-3 text-primary"/>
+                            Order
+                          </button>)}
+                      </td>)}
                   </tr>))}
               </tbody>
             </table>
