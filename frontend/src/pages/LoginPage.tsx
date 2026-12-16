@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { extractErrorMessage } from '../api/client';
 import { erpApi } from '../api/endpoints';
 import { useAuthStore } from '../store/authStore';
+import { useToastStore } from '../store/toastStore';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
@@ -40,6 +41,8 @@ type RegisterValues = z.infer<typeof registerSchema>;
 export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | 'register' }) {
   const login = useAuthStore((s) => s.login);
   const registerUser = useAuthStore((s) => s.register);
+  const showNotification = useToastStore((s) => s.showNotification);
+  const clearNotification = useToastStore((s) => s.clearNotification);
   const navigate = useNavigate();
 
   const [isRegister, setIsRegister] = useState(initialMode === 'register');
@@ -79,6 +82,12 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
     setResendStatus(null);
     try {
       await login(values.email, values.password);
+      showNotification({
+        variant: 'success',
+        title: 'Login successfully!',
+        message: 'Welcome back to PulseERP workspace.',
+        durationMs: 4000,
+      });
       navigate('/');
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.data?.error?.code === 'EMAIL_NOT_VERIFIED') {
@@ -95,6 +104,23 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
       const res = await registerUser(values.name, values.email, values.password, values.role);
       setRegisteredNotice({ email: res.email, message: res.message, emailSent: res.emailSent });
       registerForm.reset({ name: '', email: '', password: '', role: 'VIEWER' });
+      showNotification({
+        variant: 'success',
+        title: 'Creating account successfully!',
+        message: res.verificationRequired
+          ? 'Verify your Gmail link, then you can log in now.'
+          : 'You can log in now.',
+        actionLabel: 'Log In Now',
+        durationMs: 6500,
+        onAction: () => {
+          loginForm.setValue('email', res.email);
+          loginForm.setValue('password', '');
+          clearNotification();
+          setRegisteredNotice(null);
+          setIsRegister(false);
+          setSlideCycle((prev) => prev + 1);
+        },
+      });
     } catch (err) {
       setRegisterError(extractErrorMessage(err));
     }
@@ -113,7 +139,12 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
     }
   }
 
+  const isLoggingIn = loginForm.formState.isSubmitting;
+  const isRegistering = registerForm.formState.isSubmitting;
+  const isAuthBusy = isLoggingIn || isRegistering;
+
   function slideTo(nextIsRegister: boolean) {
+    if (isAuthBusy) return;
     setIsRegister(nextIsRegister);
     setSlideCycle((prev) => prev + 1);
     setLoginError(null);
@@ -123,6 +154,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
   }
 
   function fillDemo(demoEmail: string, demoPass: string) {
+    if (isAuthBusy) return;
     if (isRegister) {
       slideTo(false);
     }
@@ -133,11 +165,12 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
   const labelHighlightClass =
     'fieldset-legend text-xs font-semibold tracking-wide text-white drop-shadow-[0_1px_6px_rgba(56,189,248,0.4)]';
 
-  const inputGlassClass =
-    'input relative flex w-full items-center gap-2.5 rounded-2xl border border-white/25 bg-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.24),inset_0_2px_6px_rgba(2,6,23,0.2)] backdrop-blur-md transition-all duration-300 focus-within:border-sky-300/85 focus-within:bg-white/[0.13] focus-within:shadow-[0_0_20px_rgba(56,189,248,0.28),inset_0_1px_0_rgba(255,255,255,0.4)]';
+  const inputGlassClass = `input relative flex w-full items-center gap-2.5 rounded-2xl border border-white/25 bg-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.24),inset_0_2px_6px_rgba(2,6,23,0.2)] backdrop-blur-md transition-all duration-300 focus-within:border-sky-300/85 focus-within:bg-white/[0.13] focus-within:shadow-[0_0_20px_rgba(56,189,248,0.28),inset_0_1px_0_rgba(255,255,255,0.4)] ${
+    isAuthBusy ? 'cursor-not-allowed opacity-60' : ''
+  }`;
 
   const liquidButtonClass =
-    'liquid-shine-btn btn mt-1 w-full rounded-2xl border border-white/40 bg-gradient-to-r from-sky-400/90 via-indigo-500/90 to-cyan-400/90 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.7),0_10px_30px_rgba(56,189,248,0.35)] backdrop-blur-xl transition-all duration-300 hover:scale-[1.015] hover:border-white/70 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.85),0_14px_38px_rgba(56,189,248,0.5)] active:scale-[0.99]';
+    'liquid-shine-btn btn mt-1 w-full rounded-2xl border border-white/40 bg-gradient-to-r from-sky-400/90 via-indigo-500/90 to-cyan-400/90 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.7),0_10px_30px_rgba(56,189,248,0.35)] backdrop-blur-xl transition-all duration-300 hover:scale-[1.015] hover:border-white/70 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.85),0_14px_38px_rgba(56,189,248,0.5)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-75 disabled:hover:scale-100';
 
   const signInFormBlock = (
     <div className="flex h-full flex-col justify-center">
@@ -183,7 +216,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
       )}
 
       <form onSubmit={loginForm.handleSubmit(onLoginSubmit)} className="space-y-3.5">
-        <fieldset className="fieldset">
+        <fieldset disabled={isAuthBusy} className="fieldset">
           <legend className={labelHighlightClass}>Email</legend>
           <label className={inputGlassClass}>
             <span
@@ -195,7 +228,8 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
             <Mail className="h-4 w-4 text-sky-200" />
             <input
               type="email"
-              className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
+              disabled={isAuthBusy}
+              className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed"
               {...loginForm.register('email')}
             />
           </label>
@@ -204,7 +238,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
           )}
         </fieldset>
 
-        <fieldset className="fieldset">
+        <fieldset disabled={isAuthBusy} className="fieldset">
           <legend className={labelHighlightClass}>Password</legend>
           <label className={inputGlassClass}>
             <span
@@ -216,7 +250,8 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
             <Lock className="h-4 w-4 text-sky-200" />
             <input
               type="password"
-              className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
+              disabled={isAuthBusy}
+              className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed"
               {...loginForm.register('password')}
             />
           </label>
@@ -227,11 +262,11 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
 
         <button
           type="submit"
-          disabled={loginForm.formState.isSubmitting}
+          disabled={isAuthBusy}
           className={liquidButtonClass}
         >
-          {loginForm.formState.isSubmitting && <span className="loading loading-spinner loading-xs" />}
-          {loginForm.formState.isSubmitting ? 'Signing In...' : 'Sign In to ERP'}
+          {isLoggingIn && <span className="loading loading-spinner loading-xs" />}
+          {isLoggingIn ? 'Loading.....' : 'Sign In to ERP'}
         </button>
       </form>
 
@@ -242,22 +277,25 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
       <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
+          disabled={isAuthBusy}
           onClick={() => fillDemo('admin@erp.local', 'Admin@123')}
-          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20"
+          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           ADMIN
         </button>
         <button
           type="button"
+          disabled={isAuthBusy}
           onClick={() => fillDemo('manager@erp.local', 'Manager@123')}
-          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20"
+          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           MANAGER
         </button>
         <button
           type="button"
+          disabled={isAuthBusy}
           onClick={() => fillDemo('viewer@erp.local', 'Viewer@123')}
-          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20"
+          className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           VIEWER
         </button>
@@ -357,7 +395,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
         </div>
       ) : (
         <form onSubmit={registerForm.handleSubmit(onRegisterSubmit)} className="space-y-3">
-          <fieldset className="fieldset">
+          <fieldset disabled={isAuthBusy} className="fieldset">
             <legend className={labelHighlightClass}>Full Name</legend>
             <label className={inputGlassClass}>
               <span
@@ -369,8 +407,9 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
               <UserIcon className="h-4 w-4 text-sky-200" />
               <input
                 type="text"
+                disabled={isAuthBusy}
                 placeholder="Suman Bera"
-                className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
+                className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed"
                 {...registerForm.register('name')}
               />
             </label>
@@ -379,7 +418,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
             )}
           </fieldset>
 
-          <fieldset className="fieldset">
+          <fieldset disabled={isAuthBusy} className="fieldset">
             <legend className={labelHighlightClass}>Email</legend>
             <label className={inputGlassClass}>
               <span
@@ -391,8 +430,9 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
               <Mail className="h-4 w-4 text-sky-200" />
               <input
                 type="email"
+                disabled={isAuthBusy}
                 placeholder="analyst@gmail.com"
-                className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
+                className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed"
                 {...registerForm.register('email')}
               />
             </label>
@@ -402,7 +442,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
           </fieldset>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <fieldset className="fieldset">
+            <fieldset disabled={isAuthBusy} className="fieldset">
               <legend className={labelHighlightClass}>Password</legend>
               <label className={inputGlassClass}>
                 <span
@@ -414,8 +454,9 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
                 <Lock className="h-4 w-4 text-sky-200" />
                 <input
                   type="password"
+                  disabled={isAuthBusy}
                   placeholder="Min. 6 chars"
-                  className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none"
+                  className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed"
                   {...registerForm.register('password')}
                 />
               </label>
@@ -426,7 +467,7 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
               )}
             </fieldset>
 
-            <fieldset className="fieldset">
+            <fieldset disabled={isAuthBusy} className="fieldset">
               <legend className={labelHighlightClass}>Role</legend>
               <label className={inputGlassClass}>
                 <span
@@ -437,7 +478,8 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
                 />
                 <Shield className="h-4 w-4 shrink-0 text-sky-200" />
                 <select
-                  className="w-full grow bg-transparent text-sm font-medium text-white focus:outline-none [&>option]:bg-slate-900 [&>option]:text-white"
+                  disabled={isAuthBusy}
+                  className="w-full grow bg-transparent text-sm font-medium text-white focus:outline-none disabled:cursor-not-allowed [&>option]:bg-slate-900 [&>option]:text-white"
                   {...registerForm.register('role')}
                 >
                   <option value="VIEWER">VIEWER (Read-Only)</option>
@@ -450,13 +492,13 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
 
           <button
             type="submit"
-            disabled={registerForm.formState.isSubmitting}
+            disabled={isAuthBusy}
             className={liquidButtonClass}
           >
-            {registerForm.formState.isSubmitting && (
+            {isRegistering && (
               <span className="loading loading-spinner loading-xs" />
             )}
-            {registerForm.formState.isSubmitting ? 'Creating Account...' : 'Create Account'}
+            {isRegistering ? 'Loading.....' : 'Create Account'}
           </button>
         </form>
       )}
@@ -481,16 +523,8 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
       </div>
 
       {/* Liquid Glass Sliding Auth Container */}
-      <div
-        onMouseMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          e.currentTarget.style.setProperty('--mx', `${e.clientX - rect.left}px`);
-          e.currentTarget.style.setProperty('--my', `${e.clientY - rect.top}px`);
-        }}
-        className="liquid-glass-shell relative z-10 w-full max-w-4xl overflow-hidden rounded-3xl border border-white/25 text-white ring-1 ring-inset ring-white/15"
-      >
-        {/* Subtle cursor light sheen + top rim */}
-        <div className="liquid-glass-sheen pointer-events-none absolute inset-0 transition-opacity duration-300" />
+      <div className="liquid-glass-shell relative z-10 w-full max-w-4xl overflow-hidden rounded-3xl border border-white/25 text-white ring-1 ring-inset ring-white/15">
+        {/* Top specular rim */}
         <div className="pointer-events-none absolute inset-x-12 top-0 h-px bg-gradient-to-r from-transparent via-white/55 to-transparent" />
 
         {/* Mobile Mode Switcher + Horizontal Slide */}
@@ -502,8 +536,9 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
             <button
               type="button"
               role="tab"
+              disabled={isAuthBusy}
               onClick={() => slideTo(false)}
-              className={`liquid-shine-btn tab rounded-xl text-xs font-semibold transition-all ${
+              className={`liquid-shine-btn tab rounded-xl text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
                 !isRegister
                   ? 'tab-active bg-gradient-to-r from-sky-400/85 to-indigo-500/85 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]'
                   : 'text-white/85'
@@ -514,8 +549,9 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
             <button
               type="button"
               role="tab"
+              disabled={isAuthBusy}
               onClick={() => slideTo(true)}
-              className={`liquid-shine-btn tab rounded-xl text-xs font-semibold transition-all ${
+              className={`liquid-shine-btn tab rounded-xl text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
                 isRegister
                   ? 'tab-active bg-gradient-to-r from-sky-400/85 to-indigo-500/85 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.5)]'
                   : 'text-white/85'
@@ -601,8 +637,9 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
                 <div className="mt-6">
                   <button
                     type="button"
+                    disabled={isAuthBusy}
                     onClick={() => slideTo(true)}
-                    className="liquid-shine-btn btn rounded-2xl border border-white/45 bg-white/20 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),0_8px_24px_rgba(15,23,42,0.35)] backdrop-blur-xl transition-all hover:scale-[1.02] hover:border-white/75 hover:bg-white/25 hover:shadow-[0_0_24px_rgba(125,211,252,0.45)]"
+                    className="liquid-shine-btn btn rounded-2xl border border-white/45 bg-white/20 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),0_8px_24px_rgba(15,23,42,0.35)] backdrop-blur-xl transition-all hover:scale-[1.02] hover:border-white/75 hover:bg-white/25 hover:shadow-[0_0_24px_rgba(125,211,252,0.45)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100"
                   >
                     Create Account
                     <ArrowRight className="h-4 w-4" />
@@ -627,8 +664,9 @@ export function LoginPage({ initialMode = 'login' }: { initialMode?: 'login' | '
                 <div className="mt-6">
                   <button
                     type="button"
+                    disabled={isAuthBusy}
                     onClick={() => slideTo(false)}
-                    className="liquid-shine-btn btn rounded-2xl border border-white/45 bg-white/20 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),0_8px_24px_rgba(15,23,42,0.35)] backdrop-blur-xl transition-all hover:scale-[1.02] hover:border-white/75 hover:bg-white/25 hover:shadow-[0_0_24px_rgba(125,211,252,0.45)]"
+                    className="liquid-shine-btn btn rounded-2xl border border-white/45 bg-white/20 font-semibold text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.6),0_8px_24px_rgba(15,23,42,0.35)] backdrop-blur-xl transition-all hover:scale-[1.02] hover:border-white/75 hover:bg-white/25 hover:shadow-[0_0_24px_rgba(125,211,252,0.45)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100"
                   >
                     <ArrowLeft className="h-4 w-4" />
                     Sign In Instead

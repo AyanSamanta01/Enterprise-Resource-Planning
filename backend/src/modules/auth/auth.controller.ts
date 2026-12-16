@@ -41,6 +41,16 @@ export const authController = {
     res.json({ success: true, data: profile });
   }),
 
+  updateMe: asyncHandler(async (req: Request, res: Response) => {
+    const profile = await authService.updateProfile(req.user!.id, req.body);
+    res.json({ success: true, data: profile });
+  }),
+
+  deleteMe: asyncHandler(async (req: Request, res: Response) => {
+    const result = await authService.deleteOwnAccount(req.user!.id);
+    res.json({ success: true, data: result });
+  }),
+
   listUsers: asyncHandler(async (_req: Request, res: Response) => {
     const users = await authService.listUsers();
     res.json({ success: true, data: users });

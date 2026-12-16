@@ -7,10 +7,12 @@ import { Role } from '../../types/enums';
 import { authController } from './auth.controller';
 import {
   changePasswordSchema,
+  deleteOwnAccountSchema,
   loginSchema,
   refreshSchema,
   registerSchema,
   resendVerificationSchema,
+  updateProfileSchema,
   updateUserRoleSchema,
   verifyEmailBodySchema,
   verifyEmailQuerySchema,
@@ -37,6 +39,8 @@ router.post(
   authController.changePassword
 );
 router.get('/me', authenticate, authController.me);
+router.patch('/me', authenticate, validate(updateProfileSchema), authController.updateMe);
+router.delete('/me', authenticate, validate(deleteOwnAccountSchema), authController.deleteMe);
 router.get('/users', authenticate, authorize(Role.ADMIN), authController.listUsers);
 router.patch(
   '/users/:id/role',

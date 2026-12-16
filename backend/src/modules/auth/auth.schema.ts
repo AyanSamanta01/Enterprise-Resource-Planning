@@ -58,3 +58,34 @@ export const changePasswordSchema = z.object({
     newPassword: z.string().min(6).max(128),
   }),
 });
+
+export const updateProfileSchema = z.object({
+  body: z.object({
+    name: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100),
+    phone: z.string().trim().max(25).optional().default(''),
+    dob: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Date of birth must be YYYY-MM-DD')
+      .optional()
+      .default(''),
+    address: z
+      .object({
+        street: z.string().trim().max(150).optional().default(''),
+        area: z.string().trim().max(150).optional().default(''),
+        city: z.string().trim().max(80).optional().default(''),
+        state: z.string().trim().max(80).optional().default(''),
+        postalCode: z.string().trim().max(20).optional().default(''),
+        country: z.string().trim().max(80).optional().default('India'),
+      })
+      .optional(),
+  }),
+});
+
+export const deleteOwnAccountSchema = z.object({
+  body: z.object({
+    confirmText: z.literal('DELETE', {
+      errorMap: () => ({ message: 'Type DELETE to confirm permanent account deletion' }),
+    }),
+  }),
+});

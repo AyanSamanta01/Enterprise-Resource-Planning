@@ -16,6 +16,8 @@ interface AuthState {
     role?: Role
   ) => Promise<{ verificationRequired: boolean; emailSent: boolean; message: string; email: string }>;
   logout: () => void;
+  setUser: (user: User | null) => void;
+  clearSession: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -63,6 +65,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (token) {
       erpApi.logout().catch(() => {});
     }
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(REFRESH_STORAGE_KEY);
+    set({ user: null, loading: false });
+  },
+
+  setUser(user) {
+    set({ user });
+  },
+
+  clearSession() {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(REFRESH_STORAGE_KEY);
     set({ user: null, loading: false });

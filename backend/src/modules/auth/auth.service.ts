@@ -411,12 +411,104 @@ export const authService = {
       name: user.name,
       email: user.email,
       role: user.role,
+      phone: user.phone ?? '',
+      dob: user.dob ?? '',
+      address: {
+        street: user.address?.street ?? '',
+        area: user.address?.area ?? '',
+        city: user.address?.city ?? '',
+        state: user.address?.state ?? '',
+        postalCode: user.address?.postalCode ?? '',
+        country: user.address?.country ?? 'India',
+      },
       isActive: user.isActive,
       isEmailVerified: user.isEmailVerified,
       emailVerifiedAt: user.emailVerifiedAt,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
+  },
+
+  async updateProfile(
+    userId: string,
+    input: {
+      name: string;
+      phone?: string;
+      dob?: string;
+      address?: {
+        street?: string;
+        area?: string;
+        city?: string;
+        state?: string;
+        postalCode?: string;
+        country?: string;
+      };
+    }
+  ) {
+    const normalizedAddress = {
+      street: input.address?.street ?? '',
+      area: input.address?.area ?? '',
+      city: input.address?.city ?? '',
+      state: input.address?.state ?? '',
+      postalCode: input.address?.postalCode ?? '',
+      country: input.address?.country ?? 'India',
+    };
+
+    return runInTransaction(async (session) => {
+      const updated = await UserModel.findByIdAndUpdate(
+        userId,
+        {
+          $set: {
+            name: input.name,
+            phone: input.phone ?? '',
+            dob: input.dob ?? '',
+            address: normalizedAddress,
+          },
+        },
+        { new: true, session }
+      )
+        .select('-passwordHash')
+        .lean();
+
+      if (!updated) {
+        throw ApiError.notFound('User not found');
+      }
+
+      await AuditLogModel.create(
+        [
+          {
+            userId: updated._id,
+            action: 'USER_PROFILE_UPDATED',
+            entityType: 'User',
+            entityId: userId,
+            metadataJson: { name: updated.name, dob: updated.dob ?? '' },
+          },
+        ],
+        { session }
+      );
+
+      return {
+        id: String(updated._id),
+        name: updated.name,
+        email: updated.email,
+        role: updated.role,
+        phone: updated.phone ?? '',
+        dob: updated.dob ?? '',
+        address: {
+          street: updated.address?.street ?? '',
+          area: updated.address?.area ?? '',
+          city: updated.address?.city ?? '',
+          state: updated.address?.state ?? '',
+          postalCode: updated.address?.postalCode ?? '',
+          country: updated.address?.country ?? 'India',
+        },
+        isActive: updated.isActive,
+        isEmailVerified: updated.isEmailVerified,
+        emailVerifiedAt: updated.emailVerifiedAt,
+        createdAt: updated.createdAt,
+        updatedAt: updated.updatedAt,
+      };
+    });
   },
 
   async listUsers() {
@@ -533,5 +625,32 @@ export const authService = {
     });
 
     return { updated: true };
+  },
+
+  async deleteOwnAccount(userId: string) {
+    return runInTransaction(async (session) => {
+      const user = await UserModel.findById(userId).session(session).lean();
+      if (!user) {
+        throw ApiError.notFound('User not found');
+      }
+
+      await RefreshTokenModel.deleteMany({ userId: user._id }, { session });
+      await EmailVerificationTokenModel.deleteMany({ userId: user._id }, { session });
+      await AuditLogModel.create(
+        [
+          {
+            userId: null,
+            action: 'USER_ACCOUNT_DELETED',
+            entityType: 'User',
+            entityId: userId,
+            metadataJson: { email: user.email, role: user.role },
+          },
+        ],
+        { session }
+      );
+      await UserModel.deleteOne({ _id: user._id }, { session });
+
+      return { deleted: true };
+    });
   },
 };

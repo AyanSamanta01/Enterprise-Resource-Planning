@@ -405,6 +405,40 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
         expect(okLogin.status).toBe(200);
         expect(okLogin.body.data.user.isEmailVerified).toBe(true);
         expect(okLogin.body.data.tokens.accessToken).toBeTruthy();
+
+        const userToken = okLogin.body.data.tokens.accessToken;
+        const updateProfileRes = await request(app)
+          .patch('/api/v1/auth/me')
+          .set('Authorization', `Bearer ${userToken}`)
+          .send({
+            name: 'Updated Role User',
+            phone: '+91 9876543210',
+            dob: '2001-05-14',
+            address: {
+              street: '22 College Street',
+              area: 'Central Avenue',
+              city: 'Kolkata',
+              state: 'West Bengal',
+              postalCode: '700073',
+              country: 'India',
+            },
+          });
+        expect(updateProfileRes.status).toBe(200);
+        expect(updateProfileRes.body.data.name).toBe('Updated Role User');
+        expect(updateProfileRes.body.data.dob).toBe('2001-05-14');
+        expect(updateProfileRes.body.data.address.city).toBe('Kolkata');
+
+        const deleteRes = await request(app)
+          .delete('/api/v1/auth/me')
+          .set('Authorization', `Bearer ${userToken}`)
+          .send({ confirmText: 'DELETE' });
+        expect(deleteRes.status).toBe(200);
+        expect(deleteRes.body.data.deleted).toBe(true);
+
+        const afterDeleteMe = await request(app)
+          .get('/api/v1/auth/me')
+          .set('Authorization', `Bearer ${userToken}`);
+        expect(afterDeleteMe.status).toBe(401);
       } finally {
         await EmailVerificationTokenModel.deleteMany({ userId: createdId });
         await RefreshTokenModel.deleteMany({ userId: createdId });

@@ -78,6 +78,28 @@ export const erpApi = {
     return res.data.data as User;
   },
 
+  async updateProfile(payload: {
+    name: string;
+    phone?: string;
+    dob?: string;
+    address?: {
+      street?: string;
+      area?: string;
+      city?: string;
+      state?: string;
+      postalCode?: string;
+      country?: string;
+    };
+  }) {
+    const res = await apiClient.patch('/auth/me', payload);
+    return res.data.data as User;
+  },
+
+  async deleteAccount(confirmText: 'DELETE') {
+    const res = await apiClient.delete('/auth/me', { data: { confirmText } });
+    return res.data.data as { deleted: boolean };
+  },
+
   async listUsers() {
     const res = await apiClient.get('/auth/users');
     return res.data.data as Array<User & { createdAt: string }>;

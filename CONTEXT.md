@@ -27,12 +27,12 @@
 The application uses a **three-tier decoupled architecture** so business/ERP logic stays in Node.js while heavy numerical/ML training and inference run in Python:
 
 1. **Frontend (`React 19` + `TypeScript` + `Vite` + `Tailwind CSS v4` + `DaisyUI v5` + `Zustand` + `React Hook Form` + `Recharts`)**
-   - State management via **Zustand** (`useAuthStore`, `useUiStore` with `persist`, `useErpStore` with KPI/catalog caching).
+   - State management via **Zustand** (`useAuthStore`, `useUiStore` with `persist`, `useErpStore` with KPI/catalog caching, `useToastStore` for top-of-page alerts).
    - Forms validated with **React Hook Form** + `@hookform/resolvers/zod`.
-   - Enterprise UI built with **DaisyUI v5** (`night` dark & `corporate` light theme switcher, drawer layout, stats, modals, tables, badges) and **Recharts** historical vs. predicted price trajectory + confidence interval charts.
+   - Enterprise UI built with **DaisyUI v5**, Liquid Glass sliding auth (`LoginPage`), sticky top navigation bar with hamburger collapsible drawer (`Layout`), floating `UserProfileMenu` (first-letter avatar, `ThemeSlideToggle`, settings navigation, red hover-shine Sign Out), dedicated `AccountSettingsPage` (profile/address/DOB editing, locked role/email, password update, confirmed permanent account deletion), `VerifyEmailPage`, and **Recharts** historical vs. predicted price trajectory + confidence interval charts.
 2. **Core ERP Backend (`Node.js` + `Express.js` + `TypeScript` + `Mongoose` + `MongoDB Atlas`)**
    - REST API (`/api/v1/...`) with OpenAPI 3.0 contract (`GET /api/v1/openapi.json`).
-   - JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), logout revocation, password change, and RBAC (`ADMIN`, `MANAGER`, `VIEWER`).
+   - JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), role-selected registration with 24h email verification (`email_verification_tokens`), HTTPS Gmail Apps Script webhook (`GMAIL_WEBHOOK_URL`) + Nodemailer SMTP fallback (`mailer.ts`), logout revocation, self-service profile updates & permanent account deletion (`GET/PATCH/DELETE /api/v1/auth/me`), password change, and RBAC (`ADMIN`, `MANAGER`, `VIEWER`).
    - Zod schema validation (including 24-hex MongoDB ObjectId checks), Mongoose ACID transactions (`session.withTransaction`), TTL in-memory cache with prefix invalidation, `X-Request-Id` structured access logging, gzip `compression`, `helmet`, `cors`, auth rate limiting, and `node-cron` scheduled jobs.
    - Keeps trained `.joblib` artifacts on disk (`ml-service/artifacts/`) while persisting ML model metadata, versions, and metrics in MongoDB (`ml_model_registry`).
    - Calls the ML microservice over HTTP with `AbortSignal.timeout`, exponential backoff retries on 5xx/network failures (4xx errors fail fast), and a deterministic statistical fallback (`NODE_EWMA_TREND_FALLBACK`) if the ML service is offline.
@@ -54,26 +54,26 @@ ERP/
 │   ├── package.json
 │   └── src/
 │       ├── api/               # Axios client (auto token refresh) & typed endpoints
-│       ├── components/        # Layout, StatusBadge, RecommendationBadge, ForecastChart
-│       ├── pages/             # LoginPage, DashboardPage, ProductsPage, PricesPage, ForecastsPage, AdminPage
-│       ├── store/             # Zustand stores (authStore.ts, uiStore.ts, erpStore.ts)
+│       ├── components/        # Layout, UserProfileMenu, ThemeSlideToggle, StatusBadge, RecommendationBadge, ForecastChart
+│       ├── pages/             # LoginPage, VerifyEmailPage, DashboardPage, ProductsPage, PricesPage, ForecastsPage, AdminPage, AccountSettingsPage
+│       ├── store/             # Zustand stores (authStore.ts, uiStore.ts, erpStore.ts, toastStore.ts)
 │       ├── types/             # Shared TypeScript interfaces (erp.ts)
 │       ├── App.tsx
 │       ├── main.tsx
-│       └── index.css          # Tailwind CSS v4 + DaisyUI v5 plugin config
+│       └── index.css          # Tailwind CSS v4 + DaisyUI v5 plugin + liquid glass animations
 ├── backend/                   # Node.js + Express.js + TypeScript + Mongoose ERP backend
 │   ├── tests/
 │   │   ├── unit.test.ts       # Vitest unit tests (ObjectId, availability, cache, pagination, CSV)
-│   │   └── api.test.ts        # Supertest integration tests (OpenAPI, auth, RBAC, Atlas, refresh rotation)
+│   │   └── api.test.ts        # Supertest integration tests (OpenAPI, auth, email verification, RBAC, Atlas, profile/delete)
 │   ├── package.json
 │   ├── tsconfig.json
 │   └── src/
-│       ├── config/            # env, db (Mongoose + ACID tx), logger, mlClient, openapi
+│       ├── config/            # env, db (Mongoose + ACID tx), logger, mailer, mlClient, openapi
 │       ├── middleware/        # auth, rbac, validate, requestContext, rateLimit, errorHandler
-│       ├── models/            # Mongoose schemas & indexes (User, RefreshToken, Supplier, Product, InventoryItem, InventoryMovement, PriceHistory, PriceForecast, AuditLog, MlModelRegistry)
+│       ├── models/            # Mongoose schemas & indexes (User, RefreshToken, EmailVerificationToken, Supplier, Product, InventoryItem, InventoryMovement, PriceHistory, PriceForecast, AuditLog, MlModelRegistry)
 │       ├── seed/              # seed.ts & syncIndexes.ts
 │       ├── modules/
-│       │   ├── auth/          # register, login, refresh rotation, logout, change-password, me, users/role
+│       │   ├── auth/          # register, verify-email, resend-verification, login, refresh rotation, logout, change-password, me (GET/PATCH/DELETE), users/role
 │       │   ├── suppliers/     # supplier CRUD & details
 │       │   ├── products/      # catalog CRUD, filters, search, sorting, pagination
 │       │   ├── inventory/     # overview, movements ledger, transactional movements & reservations
@@ -104,8 +104,9 @@ ERP/
 ## 5. Core Database Schema (MongoDB Atlas + Mongoose)
 Normalized collections in `backend/src/models/` with unique, compound, text, and TTL indexes:
 
-- `users`: `_id`, `name`, `email` (unique), `passwordHash`, `role` (`ADMIN` | `MANAGER` | `VIEWER`), `isActive`, `createdAt`, `updatedAt`
+- `users`: `_id`, `name`, `email` (unique), `passwordHash`, `role` (`ADMIN` | `MANAGER` | `VIEWER`), `phone`, `dob`, `address` (`street`, `area`, `city`, `state`, `postalCode`, `country`), `isActive`, `isEmailVerified`, `emailVerifiedAt`, `createdAt`, `updatedAt`
 - `refresh_tokens`: `_id`, `userId`, `tokenHash`, `expiresAt` (TTL index `expireAfterSeconds: 0`), `revokedAt`, `userAgent`, `createdAt` (indexes `{ userId: 1, tokenHash: 1 }`, `{ userId: 1, revokedAt: 1 }`)
+- `email_verification_tokens`: `_id`, `userId`, `tokenHash` (unique), `expiresAt` (TTL index `expireAfterSeconds: 0`), `usedAt`, `createdAt` (index `{ userId: 1, usedAt: 1 }`)
 - `suppliers`: `_id`, `name` (unique), `contactEmail`, `phone`, `region`, `reliabilityScore`, `createdAt`, `updatedAt`
 - `products`: `_id`, `sku` (unique), `name`, `category` (indexed), `unit`, `reorderLevel`, `targetSafetyStock`, `createdAt`, `updatedAt` (text index on `name`, `sku`, `category`)
 - `inventory_items`: `_id`, `productId`, `supplierId`, `availableQty`, `reservedQty`, `unitCost`, `availabilityStatus` (`IN_STOCK` | `LOW_STOCK` | `OUT_OF_STOCK`), `lastRestockedAt`, `createdAt`, `updatedAt` (unique `{ productId: 1, supplierId: 1 }`)
@@ -137,11 +138,16 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
   - `GET /api/v1/openapi.json` (OpenAPI 3.0.3 specification)
 - **Auth:**
   - `POST /api/v1/auth/register`
+  - `POST /api/v1/auth/verify-email`
+  - `GET /api/v1/auth/verify-email`
+  - `POST /api/v1/auth/resend-verification`
   - `POST /api/v1/auth/login`
   - `POST /api/v1/auth/refresh`
   - `POST /api/v1/auth/logout`
   - `POST /api/v1/auth/change-password`
   - `GET /api/v1/auth/me`
+  - `PATCH /api/v1/auth/me` (update own name, phone, dob, and complete address)
+  - `DELETE /api/v1/auth/me` (permanently delete own account with `confirmText: "DELETE"`)
   - `GET /api/v1/auth/users` (`ADMIN`)
   - `PATCH /api/v1/auth/users/:id/role` (`ADMIN`)
 - **Suppliers:**
@@ -213,6 +219,14 @@ JWT_REFRESH_EXPIRES_IN="7d"
 ML_SERVICE_URL="http://127.0.0.1:8000"
 ML_SERVICE_TIMEOUT_MS=15000
 CORS_ORIGIN="http://localhost:5173"
+FRONTEND_URL="http://localhost:5173"
+SMTP_HOST="smtp.gmail.com"
+SMTP_PORT=465
+SMTP_USER="your_sender@gmail.com"
+SMTP_PASS="your_16_char_google_app_password"
+SMTP_FROM="PulseERP <your_sender@gmail.com>"
+GMAIL_WEBHOOK_URL=""
+GMAIL_WEBHOOK_SECRET=""
 
 # ML Service
 ML_ARTIFACTS_DIR="./artifacts"

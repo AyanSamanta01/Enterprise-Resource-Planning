@@ -4,11 +4,23 @@ export type MovementType = 'RESTOCK' | 'SALE_OR_ISSUE' | 'ADJUSTMENT' | 'RETURN'
 export type PriceSourceType = 'SUPPLIER_FEED' | 'MARKET_SURVEY' | 'MANUAL_ENTRY';
 export type Recommendation = 'BUY_NOW' | 'WAIT' | 'HOLD';
 
+export interface UserAddress {
+  street: string;
+  area: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+}
+
 export interface User {
   id: string;
   name: string;
   email: string;
   role: Role;
+  phone?: string;
+  dob?: string;
+  address?: UserAddress;
   isActive: boolean;
   isEmailVerified?: boolean;
 }

@@ -49,6 +49,8 @@ export const openApiSpec = {
     },
     '/auth/me': {
       get: { summary: 'Get authenticated user profile', responses: { '200': { description: 'Profile' } } },
+      patch: { summary: 'Update own profile (name, phone, dob, address)', responses: { '200': { description: 'Updated profile' } } },
+      delete: { summary: 'Permanently delete own account', responses: { '200': { description: 'Account deleted' } } },
     },
     '/auth/users': {
       get: { summary: 'List all users (ADMIN)', responses: { '200': { description: 'Users list' } } },
