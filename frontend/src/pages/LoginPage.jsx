@@ -83,17 +83,24 @@ export function LoginPage({ initialMode = 'login' }) {
         setResendStatus(null);
         try {
             const res = await registerUser(values.name, values.email, values.password, values.role);
-            setRegisteredNotice({ email: res.email, message: res.message, emailSent: res.emailSent });
+            setRegisteredNotice({
+                email: res.email,
+                message: res.message,
+                emailSent: res.emailSent,
+                approvalRequired: res.approvalRequired,
+            });
             registerForm.reset({ name: '', email: '', password: '', role: 'VIEWER' });
             showNotification({
-                variant: 'success',
-                title: 'Creating account successfully!',
-                message: res.verificationRequired
-                    ? 'Verify your Gmail link, then you can log in now.'
-                    : 'You can log in now.',
-                actionLabel: 'Log In Now',
+                variant: res.approvalRequired ? 'warning' : 'success',
+                title: res.approvalRequired ? 'Application Sent to Admin!' : 'Creating account successfully!',
+                message: res.approvalRequired
+                    ? 'Pending Admin approval in System & Audit. Gmail verification will be sent after Admin clicks OK.'
+                    : res.verificationRequired
+                        ? 'Verify your Gmail link, then you can log in now.'
+                        : 'You can log in now.',
+                actionLabel: res.approvalRequired ? undefined : 'Log In Now',
                 durationMs: 6500,
-                onAction: () => {
+                onAction: res.approvalRequired ? undefined : () => {
                     loginForm.setValue('email', res.email);
                     loginForm.setValue('password', '');
                     clearNotification();
@@ -246,13 +253,15 @@ export function LoginPage({ initialMode = 'login' }) {
           <div className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full border ${registeredNotice.emailSent
                 ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-300'
                 : 'border-amber-400/40 bg-amber-500/20 text-amber-300'}`}>
-            {registeredNotice.emailSent ? (<MailCheck className="h-6 w-6"/>) : (<AlertTriangle className="h-6 w-6"/>)}
+            {registeredNotice.approvalRequired ? (<Shield className="h-6 w-6"/>) : registeredNotice.emailSent ? (<MailCheck className="h-6 w-6"/>) : (<AlertTriangle className="h-6 w-6"/>)}
           </div>
           <div className="space-y-1">
             <h3 className="text-base font-bold text-white">
-              {registeredNotice.emailSent
-                ? 'Check Your Gmail Inbox'
-                : 'Account Created — Email Not Delivered'}
+              {registeredNotice.approvalRequired
+                ? 'Pending Admin Approval'
+                : registeredNotice.emailSent
+                    ? 'Check Your Gmail Inbox'
+                    : 'Account Created — Email Not Delivered'}
             </h3>
             <p className="text-xs leading-relaxed text-slate-200/85">
               {registeredNotice.message}
@@ -269,10 +278,10 @@ export function LoginPage({ initialMode = 'login' }) {
               Go to Sign In
               <ArrowRight className="h-3.5 w-3.5"/>
             </button>
-            <button type="button" disabled={resending} onClick={() => handleResend(registeredNotice.email)} className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 hover:bg-white/20">
+            {!registeredNotice.approvalRequired && (<button type="button" disabled={resending} onClick={() => handleResend(registeredNotice.email)} className="btn btn-xs border border-white/20 bg-white/10 text-slate-100 hover:bg-white/20">
               <RefreshCw className={`h-3 w-3 ${resending ? 'animate-spin' : ''}`}/>
               {resending ? 'Resending...' : 'Resend Verification Email'}
-            </button>
+            </button>)}
             <button type="button" onClick={() => {
                 setRegisteredNotice(null);
                 setResendStatus(null);

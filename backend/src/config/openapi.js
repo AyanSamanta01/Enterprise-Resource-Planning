@@ -54,6 +54,12 @@ export const openApiSpec = {
         '/auth/users': {
             get: { summary: 'List all users (ADMIN)', responses: { '200': { description: 'Users list' } } },
         },
+        '/auth/users/{id}/approve': {
+            post: { summary: 'Approve pending MANAGER/ADMIN application & send Gmail verification (ADMIN)', responses: { '200': { description: 'Approved & emailed' } } },
+        },
+        '/auth/users/{id}/reject': {
+            post: { summary: 'Decline pending MANAGER/ADMIN application (ADMIN)', responses: { '200': { description: 'Declined' } } },
+        },
         '/suppliers': {
             get: { summary: 'List suppliers with pagination/search', responses: { '200': { description: 'Suppliers' } } },
             post: { summary: 'Create supplier (ADMIN, MANAGER)', responses: { '201': { description: 'Created' } } },

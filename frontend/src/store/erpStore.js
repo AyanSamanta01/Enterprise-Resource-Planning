@@ -10,6 +10,7 @@ export const useErpStore = create((set, get) => ({
     dashboard: null,
     dashboardLoading: false,
     dashboardError: null,
+    pendingApprovalsCount: 0,
 
     async fetchSuppliers(force = false) {
         if (get().suppliersLoaded && !force)
@@ -47,5 +48,17 @@ export const useErpStore = create((set, get) => ({
 
     invalidateDashboard() {
         set({ dashboard: null, catalogLoaded: false });
+    },
+
+    async fetchPendingApprovals() {
+        try {
+            const users = await erpApi.listUsers();
+            const count = users.filter((u) => u.approvalStatus === 'PENDING').length;
+            set({ pendingApprovalsCount: count });
+            return count;
+        }
+        catch {
+            return 0;
+        }
     },
 }));

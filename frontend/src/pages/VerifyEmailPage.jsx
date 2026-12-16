@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
 import { erpApi } from '../api/endpoints';
+import { WaveLoader } from '../components/WaveLoader';
 
 export function VerifyEmailPage() {
     const [searchParams] = useSearchParams();
@@ -49,7 +50,7 @@ export function VerifyEmailPage() {
           </div>
 
           {status === 'verifying' && (<>
-              <span className="loading loading-spinner loading-lg text-primary my-3"/>
+              <WaveLoader size="lg" label={null} className="my-2"/>
               <h1 className="text-lg font-semibold text-white">Verifying Your Email</h1>
               <p className="text-xs text-slate-200/80">{message}</p>
             </>)}

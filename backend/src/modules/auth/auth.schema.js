@@ -52,6 +52,12 @@ export const updateUserRoleSchema = z.object({
     }),
 });
 
+export const userIdParamSchema = z.object({
+    params: z.object({
+        id: objectIdSchema,
+    }),
+});
+
 export const changePasswordSchema = z.object({
     body: z.object({
         currentPassword: z.string().min(1),

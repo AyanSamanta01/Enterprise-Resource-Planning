@@ -46,12 +46,17 @@ export async function sendWelcomeVerificationEmail(params) {
         return { sent: false, skipped: true };
     }
 
-    const subject = 'Welcome to PulseERP — Verify your email address';
+    const subject = params.approvedByAdmin
+        ? `PulseERP Account Approved (${params.role}) — Verify your email address`
+        : 'Welcome to PulseERP — Verify your email address';
+    const introLine = params.approvedByAdmin
+        ? `Great news! An Administrator has approved your ${params.role} account application.`
+        : `Your account has been created with the role: ${params.role}.`;
     const text = [
         `Hi ${params.name},`,
         '',
         `Welcome to PulseERP (Market Price, Availability & ML Price Forecasting)!`,
-        `Your account has been created with the role: ${params.role}.`,
+        introLine,
         '',
         'Please verify your email address within 24 hours by opening the link below:',
         params.verifyUrl,
@@ -67,9 +72,9 @@ export async function sendWelcomeVerificationEmail(params) {
           PULSEERP
         </span>
       </div>
-      <h1 style="margin:0 0 12px;font-size:22px;color:#ffffff;">Welcome to PulseERP, ${escapeHtml(params.name)}!</h1>
+      <h1 style="margin:0 0 12px;font-size:22px;color:#ffffff;">${params.approvedByAdmin ? `Your ${escapeHtml(params.role)} account is approved, ${escapeHtml(params.name)}!` : `Welcome to PulseERP, ${escapeHtml(params.name)}!`}</h1>
       <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#cbd5e1;">
-        Your account has been created for the <strong>Market Price, Availability &amp; Price Forecasting ERP</strong> with role
+        ${params.approvedByAdmin ? 'An Administrator has approved your registration for the' : 'Your account has been created for the'} <strong>Market Price, Availability &amp; Price Forecasting ERP</strong> with role
         <span style="display:inline-block;background:#6366f133;color:#a5b4fc;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:600;">${escapeHtml(params.role)}</span>.
       </p>
       <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#cbd5e1;">

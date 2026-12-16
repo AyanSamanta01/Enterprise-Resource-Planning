@@ -57,6 +57,16 @@ export const authController = {
         res.json({ success: true, data: updated });
     }),
 
+    approveUserApplication: asyncHandler(async (req, res) => {
+        const result = await authService.approveUserApplication(String(req.params.id), req.user.id);
+        res.json({ success: true, data: result });
+    }),
+
+    rejectUserApplication: asyncHandler(async (req, res) => {
+        const result = await authService.rejectUserApplication(String(req.params.id), req.user.id);
+        res.json({ success: true, data: result });
+    }),
+
     logout: asyncHandler(async (req, res) => {
         const result = await authService.logout(req.user.id);
         res.json({ success: true, data: result });

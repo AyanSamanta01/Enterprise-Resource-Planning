@@ -179,3 +179,255 @@
 .animate-top-alert {
   animation: topAlertSlideIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+@keyframes waveBarPulse {
+  0%, 100% {
+    transform: scaleY(0.26);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes waveTopSweep {
+  0% {
+    transform: translateX(-100%) scaleX(0.45);
+    opacity: 0.95;
+  }
+  55% {
+    transform: translateX(25%) scaleX(0.85);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(115%) scaleX(0.45);
+    opacity: 0;
+  }
+}
+
+@keyframes pageWaveEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wave-bar {
+  transform-origin: center;
+  animation: waveBarPulse 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-wave-sweep {
+  animation: waveTopSweep 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-page-enter {
+  animation: pageWaveEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* =========================================================================
+   Subtle Claymorphism + Frosted Glassmorphism (Authenticated ERP Shell Only)
+   Excludes LoginPage & VerifyEmailPage which retain Liquid Glassmorphism.
+   ========================================================================= */
+:root {
+  --clay-bg:
+    radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.13), transparent 40%),
+    radial-gradient(circle at 86% 18%, rgba(99, 102, 241, 0.11), transparent 38%),
+    radial-gradient(circle at 72% 88%, rgba(14, 165, 233, 0.08), transparent 42%),
+    #0d1424;
+  --clay-card-bg: linear-gradient(145deg, rgba(30, 41, 59, 0.72), rgba(15, 23, 42, 0.80));
+  --clay-surface-bg: linear-gradient(145deg, rgba(38, 51, 74, 0.62), rgba(22, 32, 52, 0.70));
+  --clay-control-bg: #172238;
+  --clay-control-text: #f8fafc;
+  --clay-control-border: rgba(56, 189, 248, 0.34);
+  --clay-border: rgba(255, 255, 255, 0.11);
+  --clay-glass-blur: blur(14px) saturate(135%);
+  --clay-shadow:
+    0 12px 28px -6px rgba(2, 6, 23, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    inset 0 -2px 6px rgba(2, 6, 23, 0.35);
+  --clay-shadow-sm:
+    0 4px 12px -2px rgba(2, 6, 23, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 4px rgba(2, 6, 23, 0.28);
+  --clay-inset-shadow:
+    inset 0 2px 5px rgba(2, 6, 23, 0.44),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+}
+
+[data-theme="corporate"] {
+  --clay-bg:
+    radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.16), transparent 42%),
+    radial-gradient(circle at 86% 18%, rgba(129, 140, 248, 0.12), transparent 40%),
+    radial-gradient(circle at 70% 88%, rgba(14, 165, 233, 0.09), transparent 44%),
+    #eaf0fa;
+  --clay-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.84), rgba(240, 245, 253, 0.76));
+  --clay-surface-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.90), rgba(233, 240, 251, 0.80));
+  --clay-control-bg: #ffffff;
+  --clay-control-text: #0f172a;
+  --clay-control-border: rgba(14, 116, 144, 0.32);
+  --clay-border: rgba(148, 163, 184, 0.24);
+  --clay-glass-blur: blur(14px) saturate(130%);
+  --clay-shadow:
+    0 10px 26px -6px rgba(100, 116, 139, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -2px 5px rgba(148, 163, 184, 0.16);
+  --clay-shadow-sm:
+    0 4px 12px -2px rgba(100, 116, 139, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 -1px 3px rgba(148, 163, 184, 0.14);
+  --clay-inset-shadow:
+    inset 0 2px 4px rgba(148, 163, 184, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.86);
+}
+
+.erp-clay-shell {
+  background: var(--clay-bg);
+}
+
+@layer components {
+  .clay-card {
+    background: var(--clay-card-bg);
+    border: 1px solid var(--clay-border);
+    border-radius: 0.85rem;
+    backdrop-filter: var(--clay-glass-blur);
+    -webkit-backdrop-filter: var(--clay-glass-blur);
+    box-shadow: var(--clay-shadow);
+  }
+
+  .clay-surface {
+    background: var(--clay-surface-bg);
+    border: 1px solid var(--clay-border);
+    border-radius: 0.65rem;
+    backdrop-filter: blur(10px) saturate(125%);
+    -webkit-backdrop-filter: blur(10px) saturate(125%);
+    box-shadow: var(--clay-shadow-sm);
+  }
+}
+
+.erp-clay-shell .card,
+.erp-clay-shell .stats,
+.erp-clay-shell .modal-box {
+  background: var(--clay-card-bg);
+  border: 1px solid var(--clay-border);
+  border-radius: 0.85rem;
+  backdrop-filter: var(--clay-glass-blur);
+  -webkit-backdrop-filter: var(--clay-glass-blur);
+  box-shadow: var(--clay-shadow);
+}
+
+.erp-clay-shell .stat {
+  border-color: var(--clay-border);
+}
+
+.erp-clay-shell .card .card {
+  background: var(--clay-surface-bg);
+  border-radius: 0.65rem;
+  backdrop-filter: blur(10px) saturate(125%);
+  -webkit-backdrop-filter: blur(10px) saturate(125%);
+  box-shadow: var(--clay-shadow-sm);
+}
+
+.erp-clay-shell .input,
+.erp-clay-shell .select,
+.erp-clay-shell .textarea {
+  background: var(--clay-control-bg);
+  background-color: var(--clay-control-bg);
+  color: var(--clay-control-text);
+  border: 1px solid var(--clay-control-border);
+  border-radius: 0.625rem;
+  box-shadow: var(--clay-inset-shadow);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.erp-clay-shell select option {
+  background-color: var(--clay-control-bg);
+  color: var(--clay-control-text);
+}
+
+.erp-clay-shell .input:hover,
+.erp-clay-shell .select:hover,
+.erp-clay-shell .textarea:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.erp-clay-shell .input:focus,
+.erp-clay-shell .select:focus,
+.erp-clay-shell .textarea:focus {
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow:
+    var(--clay-inset-shadow),
+    0 0 0 3px rgba(56, 189, 248, 0.16);
+  outline: none;
+}
+
+.erp-clay-shell .btn {
+  border-radius: 0.625rem;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.erp-clay-shell .btn:not(.btn-ghost):not(.btn-link) {
+  box-shadow: var(--clay-shadow-sm);
+}
+
+.erp-clay-shell .btn:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.erp-clay-shell .btn:not(:disabled):active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.erp-clay-shell .btn-ghost {
+  background: var(--clay-surface-bg);
+  border: 1px solid var(--clay-border);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--clay-shadow-sm);
+}
+
+.erp-clay-shell .menu li > a,
+.erp-clay-shell .menu li > button {
+  border-radius: 0.625rem;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.erp-clay-shell .menu li > a.active,
+.erp-clay-shell .menu li > a:hover,
+.erp-clay-shell .menu li > button:not(:disabled):hover {
+  background: var(--clay-surface-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--clay-shadow-sm);
+}
+
+.erp-clay-shell .menu li > a.active {
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+
+.erp-clay-shell .badge {
+  border-radius: 9999px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 2px rgba(2, 6, 23, 0.20),
+    0 2px 6px rgba(2, 6, 23, 0.15);
+}
+
+.erp-clay-shell .alert {
+  border-radius: 0.75rem;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--clay-shadow-sm);
+}
+
+.erp-clay-shell .table tbody tr {
+  transition: background-color 0.18s ease;
+}
+

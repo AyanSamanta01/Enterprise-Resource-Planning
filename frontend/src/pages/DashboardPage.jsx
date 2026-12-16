@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { RecommendationBadge } from '../components/RecommendationBadge';
 import { StatusBadge } from '../components/StatusBadge';
+import { WaveLoader } from '../components/WaveLoader';
 import { useErpStore } from '../store/erpStore';
 
 export function DashboardPage() {
@@ -16,10 +17,7 @@ export function DashboardPage() {
     }, [fetchDashboard]);
 
     if (loading) {
-        return (<div className="flex items-center gap-2 text-sm opacity-70">
-        <span className="loading loading-spinner loading-sm"/>
-        Loading ERP dashboard metrics...
-      </div>);
+        return <WaveLoader fullScreen label="Loading ERP dashboard metrics..."/>;
     }
     if (error || !data) {
         return (<div role="alert" className="alert alert-error alert-soft text-sm">
@@ -107,7 +105,7 @@ export function DashboardPage() {
             {lowStockProducts.length === 0 ? (<p className="text-xs opacity-70">
                 All products are comfortably above reorder levels.
               </p>) : (<div className="space-y-2.5">
-                {lowStockProducts.map((item) => (<div key={item.id} className="flex items-center justify-between rounded-lg border border-base-content/10 bg-base-300/60 px-3.5 py-2.5">
+                {lowStockProducts.map((item) => (<div key={item.id} className="clay-surface flex items-center justify-between px-4 py-3">
                     <div>
                       <p className="text-sm font-medium">{item.name}</p>
                       <p className="text-xs opacity-70">
@@ -125,7 +123,7 @@ export function DashboardPage() {
           <div className="card-body p-5">
             <h2 className="card-title text-sm">Latest Market Price Movers</h2>
             <div className="space-y-2.5">
-              {topPriceMovers.map((m) => (<div key={m.id} className="flex items-center justify-between rounded-lg border border-base-content/10 bg-base-300/60 px-3.5 py-2.5">
+              {topPriceMovers.map((m) => (<div key={m.id} className="clay-surface flex items-center justify-between px-4 py-3">
                   <div>
                     <p className="text-sm font-medium">{m.name}</p>
                     <p className="text-xs opacity-70">

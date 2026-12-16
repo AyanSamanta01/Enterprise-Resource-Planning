@@ -29,10 +29,10 @@ The application uses a **three-tier decoupled architecture** so business/ERP log
 1. **Frontend (`React 19` + `JavaScript` + `Vite` + `Tailwind CSS v4` + `DaisyUI v5` + `Zustand` + `React Hook Form` + `Recharts`)**
    - State management via **Zustand** (`useAuthStore`, `useUiStore` with `persist`, `useErpStore` with KPI/catalog caching, `useToastStore` for top-of-page alerts).
    - Forms validated with **React Hook Form** + `@hookform/resolvers/zod`.
-   - Enterprise UI built with **DaisyUI v5**, Liquid Glass sliding auth (`LoginPage`), sticky top navigation bar with hamburger collapsible drawer (`Layout`), floating `UserProfileMenu` (first-letter avatar, `ThemeSlideToggle`, settings navigation, red hover-shine Sign Out), dedicated `AccountSettingsPage` (profile/address/DOB editing, locked role/email, password update, confirmed permanent account deletion), `VerifyEmailPage`, and **Recharts** historical vs. predicted price trajectory + confidence interval charts.
+   - Enterprise UI built with **DaisyUI v5**, Liquid Glass sliding auth (`LoginPage` & `VerifyEmailPage` unchanged), and a **subtle hybrid Claymorphism + Frosted Glassmorphism** authenticated ERP shell (`.erp-clay-shell` with frosted backdrops, subtle `0.65rem`–`0.85rem` rounded corners, solid high-contrast inputs/selects/options across both Dark `night` and Light `corporate` themes), full-width sticky top navigation bar with hamburger-to-cross animated full-height flush side drawer (`Layout`), route-change wave sweep & `WaveLoader` waveform loading states (including chart-only waveform loading with `----` metric placeholders on day-window changes in `PricesPage` and `ForecastsPage`), floating `UserProfileMenu` (first-letter avatar, `ThemeSlideToggle`, settings navigation, red hover-shine Sign Out), role-locked `System & Audit` access (`ADMIN` only; locked with `"You are not eligible for that"` notification for `MANAGER` & `VIEWER`), `AdminPage` (pending `MANAGER`/`ADMIN` registration approvals, fixed-column RBAC User Management with locked self-role, inline `Pending...` / `Apply` / `Cancel` -> `Role Active` staged updates, same-role warning feedback, and **Recent Audit Logs** top-right CSV **Export / Download** with `Date to Date`, `1 Month`, `3 Months`, `6 Months` durations), dedicated `AccountSettingsPage` (profile/address/DOB editing, locked role/email, password update, confirmed permanent account deletion), and **Recharts** historical vs. predicted price trajectory + confidence interval charts.
 2. **Core ERP Backend (`Node.js` + `Express.js` + `JavaScript ESM` + `Mongoose` + `MongoDB Atlas`)**
    - REST API (`/api/v1/...`) with OpenAPI 3.0 contract (`GET /api/v1/openapi.json`).
-   - JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), role-selected registration with 24h email verification (`email_verification_tokens`), HTTPS Gmail Apps Script webhook (`GMAIL_WEBHOOK_URL`) + Nodemailer SMTP fallback (`mailer.js`), logout revocation, self-service profile updates & permanent account deletion (`GET/PATCH/DELETE /api/v1/auth/me`), password change, and RBAC (`ADMIN`, `MANAGER`, `VIEWER`).
+   - JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), role-selected registration (`VIEWER` immediate verification email; `MANAGER`/`ADMIN` queued for Admin approval before verification email is sent via Google Apps Script HTTPS webhook `GMAIL_WEBHOOK_URL` or Nodemailer SMTP fallback `mailer.js`), 24h email verification (`email_verification_tokens`), logout revocation, self-service profile updates & permanent account deletion (`GET/PATCH/DELETE /api/v1/auth/me`), password change, and RBAC (`ADMIN`, `MANAGER`, `VIEWER`) with backend self-role modification block (`403`).
    - Zod schema validation (including 24-hex MongoDB ObjectId checks), Mongoose ACID transactions (`session.withTransaction`), TTL in-memory cache with prefix invalidation, `X-Request-Id` structured access logging, gzip `compression`, `helmet`, `cors`, auth rate limiting, and `node-cron` scheduled jobs.
    - Keeps trained `.joblib` artifacts on disk (`ml-service/artifacts/`) while persisting ML model metadata, versions, and metrics in MongoDB (`ml_model_registry`).
    - Calls the ML microservice over HTTP with `AbortSignal.timeout`, exponential backoff retries on 5xx/network failures (4xx errors fail fast), and a deterministic statistical fallback (`NODE_EWMA_TREND_FALLBACK`) if the ML service is offline.
@@ -54,16 +54,16 @@ ERP/
 │   ├── package.json
 │   └── src/
 │       ├── api/               # Axios client (auto token refresh) & endpoints
-│       ├── components/        # Layout, UserProfileMenu, ThemeSlideToggle, StatusBadge, RecommendationBadge, ForecastChart
+│       ├── components/        # Layout, WaveLoader, UserProfileMenu, ThemeSlideToggle, StatusBadge, RecommendationBadge, ForecastChart
 │       ├── pages/             # LoginPage, VerifyEmailPage, DashboardPage, ProductsPage, PricesPage, ForecastsPage, AdminPage, AccountSettingsPage
 │       ├── store/             # Zustand stores (authStore.js, uiStore.js, erpStore.js, toastStore.js)
 │       ├── App.jsx
 │       ├── main.jsx
-│       └── index.css          # Tailwind CSS v4 + DaisyUI v5 plugin + liquid glass animations
+│       └── index.css          # Tailwind CSS v4 + DaisyUI v5 plugin + liquid glass, waveform & hybrid clay-glass tokens
 ├── backend/                   # Node.js + Express.js + JavaScript ESM + Mongoose ERP backend
 │   ├── tests/
 │   │   ├── unit.test.js       # Vitest unit tests (ObjectId, availability, cache, pagination, CSV)
-│   │   └── api.test.js        # Supertest integration tests (OpenAPI, auth, email verification, RBAC, Atlas, profile/delete)
+│   │   └── api.test.js        # Supertest integration tests (OpenAPI, auth, email verification, Admin approvals, RBAC, Atlas, profile/delete, audit CSV export)
 │   ├── package.json
 │   └── src/
 │       ├── config/            # env, db (Mongoose + ACID tx), logger, mailer, mlClient, openapi
@@ -72,14 +72,14 @@ ERP/
 │       ├── models/            # Mongoose schemas & indexes (User, RefreshToken, EmailVerificationToken, Supplier, Product, InventoryItem, InventoryMovement, PriceHistory, PriceForecast, AuditLog, MlModelRegistry)
 │       ├── seed/              # seed.js & syncIndexes.js
 │       ├── modules/
-│       │   ├── auth/          # register, verify-email, resend-verification, login, refresh rotation, logout, change-password, me (GET/PATCH/DELETE), users/role
+│       │   ├── auth/          # register, verify-email, resend-verification, login, refresh rotation, logout, change-password, me (GET/PATCH/DELETE), users, approve/reject, users/role
 │       │   ├── suppliers/     # supplier CRUD & details
 │       │   ├── products/      # catalog CRUD, filters, search, sorting, pagination
 │       │   ├── inventory/     # overview, movements ledger, transactional movements & reservations
 │       │   ├── prices/        # single & bulk price logging, history, vendor comparison
 │       │   ├── forecasts/     # ML training trigger, model registry, forecast generation & fallback, latest query
 │       │   ├── dashboard/     # cached KPIs & summary metrics
-│       │   ├── audit/         # paginated/filtered audit trail queries
+│       │   ├── audit/         # paginated/date-filtered audit trail queries & CSV export (/export.csv)
 │       │   └── reports/       # RFC-4180 CSV exports (inventory.csv, forecasts.csv)
 │       ├── jobs/              # node-cron low-stock scan & weekly ML retraining
 │       ├── utils/             # ApiError, asyncHandler, availability, cache, pagination, csv, validation
@@ -102,7 +102,7 @@ ERP/
 ## 5. Core Database Schema (MongoDB Atlas + Mongoose)
 Normalized collections in `backend/src/models/` with unique, compound, text, and TTL indexes:
 
-- `users`: `_id`, `name`, `email` (unique), `passwordHash`, `role` (`ADMIN` | `MANAGER` | `VIEWER`), `phone`, `dob`, `address` (`street`, `area`, `city`, `state`, `postalCode`, `country`), `isActive`, `isEmailVerified`, `emailVerifiedAt`, `createdAt`, `updatedAt`
+- `users`: `_id`, `name`, `email` (unique), `passwordHash`, `role` (`ADMIN` | `MANAGER` | `VIEWER`), `approvalStatus` (`PENDING` | `APPROVED` | `REJECTED`), `approvedBy`, `approvedAt`, `phone`, `dob`, `address` (`street`, `area`, `city`, `state`, `postalCode`, `country`), `isActive`, `isEmailVerified`, `emailVerifiedAt`, `createdAt`, `updatedAt`
 - `refresh_tokens`: `_id`, `userId`, `tokenHash`, `expiresAt` (TTL index `expireAfterSeconds: 0`), `revokedAt`, `userAgent`, `createdAt` (indexes `{ userId: 1, tokenHash: 1 }`, `{ userId: 1, revokedAt: 1 }`)
 - `email_verification_tokens`: `_id`, `userId`, `tokenHash` (unique), `expiresAt` (TTL index `expireAfterSeconds: 0`), `usedAt`, `createdAt` (index `{ userId: 1, usedAt: 1 }`)
 - `suppliers`: `_id`, `name` (unique), `contactEmail`, `phone`, `region`, `reliabilityScore`, `createdAt`, `updatedAt`
@@ -147,7 +147,9 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
   - `PATCH /api/v1/auth/me` (update own name, phone, dob, and complete address)
   - `DELETE /api/v1/auth/me` (permanently delete own account with `confirmText: "DELETE"`)
   - `GET /api/v1/auth/users` (`ADMIN`)
-  - `PATCH /api/v1/auth/users/:id/role` (`ADMIN`)
+  - `POST /api/v1/auth/users/:id/approve` (`ADMIN` — approves pending `MANAGER`/`ADMIN` registration and dispatches Gmail verification link)
+  - `POST /api/v1/auth/users/:id/reject` (`ADMIN` — rejects pending elevated role application)
+  - `PATCH /api/v1/auth/users/:id/role` (`ADMIN` — updates another user's role; self-role changes blocked with `403`)
 - **Suppliers:**
   - `GET /api/v1/suppliers`
   - `GET /api/v1/suppliers/:id`
@@ -178,7 +180,8 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
   - `GET /api/v1/forecasts/:productId/latest?horizonDays=14`
 - **Dashboard, Audit & Reports:**
   - `GET /api/v1/dashboard/kpis`
-  - `GET /api/v1/audit-logs` (`ADMIN`, `MANAGER`)
+  - `GET /api/v1/audit-logs` (`ADMIN`, `MANAGER` — supports `action`, `entityType`, `userId`, `duration`=`1m|3m|6m|custom`, `from`, `to`)
+  - `GET /api/v1/audit-logs/export.csv` (`ADMIN`, `MANAGER` — exports all audit actions matching `duration` or custom `from`/`to` date range as CSV)
   - `GET /api/v1/reports/inventory.csv`
   - `GET /api/v1/reports/forecasts.csv`
 

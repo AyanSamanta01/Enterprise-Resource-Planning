@@ -8,7 +8,7 @@ import { AuditLogModel } from '../../models/AuditLog.js';
 import { EmailVerificationTokenModel } from '../../models/EmailVerificationToken.js';
 import { RefreshTokenModel } from '../../models/RefreshToken.js';
 import { UserModel } from '../../models/User.js';
-import { Role } from '../../constants/enums.js';
+import { ApprovalStatus, Role } from '../../constants/enums.js';
 import { ApiError } from '../../utils/ApiError.js';
 
 const BCRYPT_ROUNDS = 10;
@@ -49,6 +49,9 @@ export const authService = {
     async register(input, _userAgent) {
         const existing = await UserModel.findOne({ email: input.email }).lean();
         if (existing) {
+            if (existing.approvalStatus === ApprovalStatus.PENDING) {
+                throw ApiError.conflict('An application for this email is already pending Admin approval.');
+            }
             if (!existing.isEmailVerified) {
                 throw ApiError.conflict('This email is already registered and awaiting verification. Please check your Gmail or click Resend Verification Email.');
             }
@@ -57,8 +60,10 @@ export const authService = {
 
         const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
         const assignedRole = input.role ?? Role.VIEWER;
-        const rawVerifyToken = randomBytes(32).toString('hex');
-        const tokenHash = hashVerificationToken(rawVerifyToken);
+        const requiresApproval = assignedRole === Role.MANAGER || assignedRole === Role.ADMIN;
+        const approvalStatus = requiresApproval ? ApprovalStatus.PENDING : ApprovalStatus.APPROVED;
+        const rawVerifyToken = requiresApproval ? null : randomBytes(32).toString('hex');
+        const tokenHash = rawVerifyToken ? hashVerificationToken(rawVerifyToken) : null;
 
         const createdUser = await runInTransaction(async (session) => {
             const [created] = await UserModel.create([
@@ -67,6 +72,7 @@ export const authService = {
                     email: input.email,
                     passwordHash,
                     role: assignedRole,
+                    approvalStatus,
                     isEmailVerified: false,
                     emailVerifiedAt: null,
                 },
@@ -74,21 +80,29 @@ export const authService = {
 
             const userId = String(created._id);
 
-            await EmailVerificationTokenModel.create([
-                {
-                    userId: created._id,
-                    tokenHash,
-                    expiresAt: new Date(Date.now() + VERIFICATION_TTL_MS),
-                },
-            ], { session });
+            if (tokenHash) {
+                await EmailVerificationTokenModel.create([
+                    {
+                        userId: created._id,
+                        tokenHash,
+                        expiresAt: new Date(Date.now() + VERIFICATION_TTL_MS),
+                    },
+                ], { session });
+            }
 
             await AuditLogModel.create([
                 {
                     userId: created._id,
-                    action: 'USER_REGISTERED',
+                    action: requiresApproval ? 'ROLE_APPLICATION_PENDING' : 'USER_REGISTERED',
                     entityType: 'User',
                     entityId: userId,
-                    metadataJson: { email: created.email, role: created.role, isEmailVerified: false },
+                    metadataJson: {
+                        email: created.email,
+                        name: created.name,
+                        role: created.role,
+                        approvalStatus,
+                        isEmailVerified: false,
+                    },
                 },
             ], { session });
 
@@ -97,11 +111,22 @@ export const authService = {
                 name: created.name,
                 email: created.email,
                 role: created.role,
+                approvalStatus: created.approvalStatus,
                 isActive: created.isActive,
                 isEmailVerified: created.isEmailVerified,
                 createdAt: created.createdAt,
             };
         });
+
+        if (requiresApproval) {
+            return {
+                user: createdUser,
+                verificationRequired: true,
+                approvalRequired: true,
+                emailSent: false,
+                message: `Application submitted for ${createdUser.role} role! Your request is awaiting Admin approval in System & Audit. Once an Admin clicks OK, a verification link will be sent to ${createdUser.email}.`,
+            };
+        }
 
         const verifyUrl = `${env.FRONTEND_URL.replace(/\/$/, '')}/verify-email?token=${rawVerifyToken}`;
         const mailResult = await sendWelcomeVerificationEmail({
@@ -114,6 +139,7 @@ export const authService = {
         return {
             user: createdUser,
             verificationRequired: true,
+            approvalRequired: false,
             emailSent: mailResult.sent,
             message: mailResult.sent
                 ? `Welcome email sent to ${createdUser.email}. Please verify your email before signing in.`
@@ -169,6 +195,20 @@ export const authService = {
             };
         }
 
+        if (user.approvalStatus === ApprovalStatus.PENDING) {
+            return {
+                sent: false,
+                message: 'This account is still awaiting Admin approval. Once an Admin clicks OK, the verification email will be sent.',
+            };
+        }
+
+        if (user.approvalStatus === ApprovalStatus.REJECTED) {
+            return {
+                sent: false,
+                message: 'This account application was declined by an Administrator.',
+            };
+        }
+
         const rawVerifyToken = randomBytes(32).toString('hex');
         const tokenHash = hashVerificationToken(rawVerifyToken);
 
@@ -219,6 +259,14 @@ export const authService = {
         const valid = await bcrypt.compare(input.password, user.passwordHash);
         if (!valid) {
             throw ApiError.unauthorized('Invalid email or password');
+        }
+
+        if (user.approvalStatus === ApprovalStatus.PENDING) {
+            throw new ApiError(403, 'APPROVAL_PENDING', 'Your application is awaiting Admin approval. Once approved, a verification link will be sent to your Gmail.');
+        }
+
+        if (user.approvalStatus === ApprovalStatus.REJECTED) {
+            throw new ApiError(403, 'APPROVAL_REJECTED', 'Your role application was declined by an Administrator.');
         }
 
         if (!user.isEmailVerified) {
@@ -417,19 +465,143 @@ export const authService = {
     },
 
     async listUsers() {
-        const users = await UserModel.find().select('-passwordHash').sort({ createdAt: 1 }).lean();
+        const users = await UserModel.find().select('-passwordHash').sort({ createdAt: -1 }).lean();
         return users.map((u) => ({
             id: String(u._id),
             name: u.name,
             email: u.email,
             role: u.role,
+            approvalStatus: u.approvalStatus ?? ApprovalStatus.APPROVED,
+            approvedAt: u.approvedAt ?? null,
             isActive: u.isActive,
             isEmailVerified: u.isEmailVerified,
             createdAt: u.createdAt,
         }));
     },
 
+    async approveUserApplication(targetId, actorId) {
+        const rawVerifyToken = randomBytes(32).toString('hex');
+        const tokenHash = hashVerificationToken(rawVerifyToken);
+
+        const approvedUser = await runInTransaction(async (session) => {
+            const target = await UserModel.findById(targetId).session(session);
+            if (!target) {
+                throw ApiError.notFound('User not found');
+            }
+            if (target.approvalStatus === ApprovalStatus.APPROVED) {
+                throw ApiError.badRequest('User application is already approved');
+            }
+
+            const now = new Date();
+            target.approvalStatus = ApprovalStatus.APPROVED;
+            target.isActive = true;
+            target.approvedBy = actorId;
+            target.approvedAt = now;
+            await target.save({ session });
+
+            await EmailVerificationTokenModel.updateMany(
+                { userId: target._id, usedAt: null },
+                { $set: { usedAt: now } },
+                { session }
+            );
+
+            await EmailVerificationTokenModel.create([
+                {
+                    userId: target._id,
+                    tokenHash,
+                    expiresAt: new Date(Date.now() + VERIFICATION_TTL_MS),
+                },
+            ], { session });
+
+            await AuditLogModel.create([
+                {
+                    userId: actorId,
+                    action: 'ROLE_APPLICATION_APPROVED',
+                    entityType: 'User',
+                    entityId: targetId,
+                    metadataJson: {
+                        email: target.email,
+                        name: target.name,
+                        role: target.role,
+                    },
+                },
+            ], { session });
+
+            return {
+                id: String(target._id),
+                name: target.name,
+                email: target.email,
+                role: target.role,
+                approvalStatus: target.approvalStatus,
+                approvedAt: target.approvedAt,
+                isActive: target.isActive,
+                isEmailVerified: target.isEmailVerified,
+                createdAt: target.createdAt,
+            };
+        });
+
+        const verifyUrl = `${env.FRONTEND_URL.replace(/\/$/, '')}/verify-email?token=${rawVerifyToken}`;
+        const mailResult = await sendWelcomeVerificationEmail({
+            to: approvedUser.email,
+            name: approvedUser.name,
+            role: approvedUser.role,
+            verifyUrl,
+            approvedByAdmin: true,
+        });
+
+        return {
+            user: approvedUser,
+            emailSent: mailResult.sent,
+            message: mailResult.sent
+                ? `Approved ${approvedUser.name} (${approvedUser.role}) and sent verification email to ${approvedUser.email}.`
+                : `Approved ${approvedUser.name} (${approvedUser.role}), but Gmail delivery failed (${mailResult.error || 'mail server unreachable'}).`,
+        };
+    },
+
+    async rejectUserApplication(targetId, actorId) {
+        return runInTransaction(async (session) => {
+            const target = await UserModel.findById(targetId).session(session);
+            if (!target) {
+                throw ApiError.notFound('User not found');
+            }
+            if (target.approvalStatus !== ApprovalStatus.PENDING) {
+                throw ApiError.badRequest('Only pending applications can be declined');
+            }
+
+            target.approvalStatus = ApprovalStatus.REJECTED;
+            target.isActive = false;
+            await target.save({ session });
+
+            await AuditLogModel.create([
+                {
+                    userId: actorId,
+                    action: 'ROLE_APPLICATION_REJECTED',
+                    entityType: 'User',
+                    entityId: targetId,
+                    metadataJson: {
+                        email: target.email,
+                        name: target.name,
+                        role: target.role,
+                    },
+                },
+            ], { session });
+
+            return {
+                id: String(target._id),
+                name: target.name,
+                email: target.email,
+                role: target.role,
+                approvalStatus: target.approvalStatus,
+                isActive: target.isActive,
+                isEmailVerified: target.isEmailVerified,
+            };
+        });
+    },
+
     async updateUserRole(targetId, actorId, role, isActive) {
+        if (String(targetId) === String(actorId)) {
+            throw ApiError.forbidden('You cannot change your own role or deactivate your own account.');
+        }
         return runInTransaction(async (session) => {
             const updated = await UserModel.findByIdAndUpdate(targetId, {
                 $set: {

@@ -1,5 +1,5 @@
 import mongoose, { Schema } from 'mongoose';
-import { Role } from '../constants/enums.js';
+import { ApprovalStatus, Role } from '../constants/enums.js';
 
 const userAddressSchema = new Schema({
     street: { type: String, trim: true, default: '' },
@@ -15,6 +15,9 @@ const userSchema = new Schema({
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
     role: { type: String, enum: Object.values(Role), default: Role.VIEWER, required: true },
+    approvalStatus: { type: String, enum: Object.values(ApprovalStatus), default: ApprovalStatus.APPROVED, required: true },
+    approvedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    approvedAt: { type: Date, default: null },
     phone: { type: String, trim: true, default: '' },
     dob: { type: String, trim: true, default: '' },
     address: { type: userAddressSchema, default: () => ({}) },
@@ -36,5 +39,6 @@ const userSchema = new Schema({
 });
 
 userSchema.index({ role: 1, isActive: 1 });
+userSchema.index({ approvalStatus: 1, createdAt: -1 });
 
 export const UserModel = mongoose.model('User', userSchema);

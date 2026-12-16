@@ -7,6 +7,7 @@ import { extractErrorMessage } from '../api/client';
 import { erpApi } from '../api/endpoints';
 import { RecommendationBadge } from '../components/RecommendationBadge';
 import { StatusBadge } from '../components/StatusBadge';
+import { WaveLoader } from '../components/WaveLoader';
 import { useAuthRoles } from '../store/authStore';
 import { useErpStore } from '../store/erpStore';
 
@@ -253,9 +254,8 @@ export function ProductsPage() {
             </thead>
             <tbody>
               {loading ? (<tr>
-                  <td colSpan={7} className="py-8 text-center opacity-70">
-                    <span className="loading loading-spinner loading-sm mr-2"/>
-                    Loading products...
+                  <td colSpan={7} className="py-10 text-center">
+                    <WaveLoader inline size="sm" label="Loading products..."/>
                   </td>
                 </tr>) : products.length === 0 ? (<tr>
                   <td colSpan={7} className="py-8 text-center opacity-70">

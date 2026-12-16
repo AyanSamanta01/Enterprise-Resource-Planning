@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { extractErrorMessage } from '../api/client';
 import { erpApi } from '../api/endpoints';
 import { ThemeSlideToggle } from '../components/ThemeSlideToggle';
+import { WaveLoader } from '../components/WaveLoader';
 import { useAuthStore } from '../store/authStore';
 import { useToastStore } from '../store/toastStore';
 import { useUiStore } from '../store/uiStore';
@@ -184,7 +185,7 @@ export function AccountSettingsPage() {
     return (<div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/15 text-primary ring-1 ring-primary/30">
+          <div className="clay-surface flex h-11 w-11 items-center justify-center rounded-2xl text-primary">
             <Settings className="h-5 w-5"/>
           </div>
           <div>
@@ -223,7 +224,7 @@ export function AccountSettingsPage() {
               <UserIcon className="h-4 w-4 text-primary"/>
               <h2 className="text-base font-bold">Personal Profile &amp; Address</h2>
             </div>
-            {loadingProfile && <span className="loading loading-spinner loading-xs text-primary"/>}
+            {loadingProfile && <WaveLoader inline size="sm" label="Loading profile..."/>}
           </div>
 
           {profileError && (<div role="alert" className="alert alert-error alert-soft py-2 text-xs">

@@ -5,7 +5,7 @@ import { authorize } from '../../middleware/rbac.js';
 import { validate } from '../../middleware/validate.js';
 import { Role } from '../../constants/enums.js';
 import { authController } from './auth.controller.js';
-import { changePasswordSchema, deleteOwnAccountSchema, loginSchema, refreshSchema, registerSchema, resendVerificationSchema, updateProfileSchema, updateUserRoleSchema, verifyEmailBodySchema, verifyEmailQuerySchema, } from './auth.schema.js';
+import { changePasswordSchema, deleteOwnAccountSchema, loginSchema, refreshSchema, registerSchema, resendVerificationSchema, updateProfileSchema, updateUserRoleSchema, userIdParamSchema, verifyEmailBodySchema, verifyEmailQuerySchema, } from './auth.schema.js';
 
 const router = Router();
 
@@ -21,6 +21,8 @@ router.get('/me', authenticate, authController.me);
 router.patch('/me', authenticate, validate(updateProfileSchema), authController.updateMe);
 router.delete('/me', authenticate, validate(deleteOwnAccountSchema), authController.deleteMe);
 router.get('/users', authenticate, authorize(Role.ADMIN), authController.listUsers);
+router.post('/users/:id/approve', authenticate, authorize(Role.ADMIN), validate(userIdParamSchema), authController.approveUserApplication);
+router.post('/users/:id/reject', authenticate, authorize(Role.ADMIN), validate(userIdParamSchema), authController.rejectUserApplication);
 router.patch('/users/:id/role', authenticate, authorize(Role.ADMIN), validate(updateUserRoleSchema), authController.updateUserRole);
 
 export const authRoutes = router;

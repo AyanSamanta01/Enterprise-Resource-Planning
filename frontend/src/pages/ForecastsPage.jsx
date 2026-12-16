@@ -4,6 +4,7 @@ import { extractErrorMessage } from '../api/client';
 import { erpApi } from '../api/endpoints';
 import { ForecastChart } from '../components/ForecastChart';
 import { RecommendationBadge } from '../components/RecommendationBadge';
+import { WaveLoader } from '../components/WaveLoader';
 import { useAuthRoles } from '../store/authStore';
 import { useErpStore } from '../store/erpStore';
 import { useUiStore } from '../store/uiStore';
@@ -112,17 +113,17 @@ export function ForecastsPage() {
         </button>
       </div>
 
-      <div className="card border border-base-content/10 bg-base-200 p-4">
+      <div className="card border border-primary/30 bg-base-200 p-4 ring-1 ring-primary/15">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <select value={selectedProductId} onChange={(e) => setSelectedProductId(e.target.value)} className="select select-bordered select-sm min-w-[260px]">
+            <select value={selectedProductId} onChange={(e) => setSelectedProductId(e.target.value)} className="select select-bordered select-sm min-w-[260px] font-semibold">
               {products.map((p) => (<option key={p.id} value={p.id}>
                   {p.name} ({p.sku})
                 </option>))}
             </select>
 
             <div className="join">
-              {[7, 14, 30].map((h) => (<button key={h} onClick={() => setHorizonDays(h)} className={`btn btn-sm join-item ${horizonDays === h ? 'btn-primary' : 'btn-outline'}`}>
+              {[7, 14, 30].map((h) => (<button key={h} onClick={() => setHorizonDays(h)} className={`btn btn-sm join-item font-semibold ${horizonDays === h ? 'btn-primary' : 'btn-outline border-primary/40'}`}>
                   {h} Days
                 </button>))}
             </div>
@@ -148,47 +149,48 @@ export function ForecastsPage() {
           <span>{error}</span>
         </div>)}
 
-      {loading ? (<div className="flex items-center gap-2 text-sm opacity-70">
-          <span className="loading loading-spinner loading-sm"/>
-          Loading forecast series...
-        </div>) : forecastData ? (<>
+      {loading && !forecastData ? (<WaveLoader fullScreen label="Loading forecast series..."/>) : forecastData ? (<>
           <div className="stats stats-vertical lg:stats-horizontal w-full border border-base-content/10 bg-base-200 shadow">
             <div className="stat">
               <div className="stat-title text-[11px] uppercase">Current Price</div>
               <div className="stat-value text-xl">
-                {forecastData.currentPrice !== null
-                ? `₹${forecastData.currentPrice.toLocaleString('en-IN')}`
-                : '—'}
+                {loading
+                ? '----'
+                : forecastData.currentPrice !== null
+                    ? `₹${forecastData.currentPrice.toLocaleString('en-IN')}`
+                    : '—'}
               </div>
               <div className="stat-desc">per {forecastData.product.unit}</div>
             </div>
             <div className="stat">
               <div className="stat-title text-[11px] uppercase">Predicted ({horizonDays}D End)</div>
-              <div className="stat-value text-xl text-primary">
-                {forecastData.predictedEndPrice !== null
-                ? `₹${forecastData.predictedEndPrice.toLocaleString('en-IN')}`
-                : '—'}
+              <div className={`stat-value text-xl ${loading ? 'opacity-60' : 'text-primary'}`}>
+                {loading
+                ? '----'
+                : forecastData.predictedEndPrice !== null
+                    ? `₹${forecastData.predictedEndPrice.toLocaleString('en-IN')}`
+                    : '—'}
               </div>
               <div className="stat-desc">
-                Mean: ₹{forecastData.predictedMeanPrice?.toLocaleString('en-IN') ?? '—'}
+                Mean: {loading ? '----' : `₹${forecastData.predictedMeanPrice?.toLocaleString('en-IN') ?? '—'}`}
               </div>
             </div>
             <div className="stat">
               <div className="stat-title text-[11px] uppercase">Model &amp; Validation MAPE</div>
               <div className="stat-value truncate text-sm font-semibold">
-                {forecastData.modelName ?? 'Not Generated'}
+                {loading ? '----' : (forecastData.modelName ?? 'Not Generated')}
               </div>
               <div className="stat-desc">
-                MAPE: {forecastData.mape !== null ? `${forecastData.mape}%` : '—'}
+                MAPE: {loading ? '----' : forecastData.mape !== null ? `${forecastData.mape}%` : '—'}
               </div>
             </div>
             <div className="stat">
               <div className="stat-title text-[11px] uppercase">Procurement Signal</div>
               <div className="my-1">
-                <RecommendationBadge recommendation={forecastData.recommendation}/>
+                {loading ? (<span className="font-mono text-sm font-semibold opacity-60">----</span>) : (<RecommendationBadge recommendation={forecastData.recommendation}/>)}
               </div>
               <div className="stat-desc whitespace-normal">
-                {forecastData.recommendationReason ?? 'Generate forecast to compute advice.'}
+                {loading ? '----' : (forecastData.recommendationReason ?? 'Generate forecast to compute advice.')}
               </div>
             </div>
           </div>
@@ -211,7 +213,9 @@ export function ForecastsPage() {
                   </span>
                 </div>
               </div>
-              <ForecastChart history={forecastData.history ?? []} forecasts={forecastData.forecasts} unit={forecastData.product.unit}/>
+              {loading ? (<div className="flex h-80 w-full items-center justify-center">
+                  <WaveLoader label={`Loading ${horizonDays}-day forecast trajectory...`}/>
+                </div>) : (<ForecastChart history={forecastData.history ?? []} forecasts={forecastData.forecasts} unit={forecastData.product.unit}/>)}
             </div>
           </div>
 
@@ -231,14 +235,14 @@ export function ForecastsPage() {
                     </thead>
                     <tbody>
                       {forecastData.forecasts.map((f) => (<tr key={f.id}>
-                          <td className="font-mono">{f.targetDate.slice(0, 10)}</td>
+                          <td className="font-mono">{loading ? '----' : f.targetDate.slice(0, 10)}</td>
                           <td className="font-semibold">
-                            ₹{f.predictedPrice.toLocaleString('en-IN')}
+                            {loading ? '----' : `₹${f.predictedPrice.toLocaleString('en-IN')}`}
                           </td>
-                          <td className="opacity-70">₹{f.lowerBound.toLocaleString('en-IN')}</td>
-                          <td className="opacity-70">₹{f.upperBound.toLocaleString('en-IN')}</td>
+                          <td className="opacity-70">{loading ? '----' : `₹${f.lowerBound.toLocaleString('en-IN')}`}</td>
+                          <td className="opacity-70">{loading ? '----' : `₹${f.upperBound.toLocaleString('en-IN')}`}</td>
                           <td>
-                            <RecommendationBadge recommendation={f.recommendation}/>
+                            {loading ? (<span className="font-mono opacity-60">----</span>) : (<RecommendationBadge recommendation={f.recommendation}/>)}
                           </td>
                         </tr>))}
                     </tbody>

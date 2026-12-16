@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { extractErrorMessage } from '../api/client';
 import { erpApi } from '../api/endpoints';
 import { StatusBadge } from '../components/StatusBadge';
+import { WaveLoader } from '../components/WaveLoader';
 import { useAuthRoles } from '../store/authStore';
 import { useErpStore } from '../store/erpStore';
 import { useUiStore } from '../store/uiStore';
@@ -36,6 +37,7 @@ export function PricesPage() {
     const [bestVendorId, setBestVendorId] = useState(null);
 
     const [showLogModal, setShowLogModal] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
     const priceForm = useForm({
@@ -53,13 +55,20 @@ export function PricesPage() {
             if (!selectedProductId && prodList.length > 0) {
                 setSelectedProductId(prodList[0].id);
             }
+            else if (prodList.length === 0) {
+                setLoading(false);
+            }
         })
-            .catch((err) => setError(extractErrorMessage(err)));
+            .catch((err) => {
+            setError(extractErrorMessage(err));
+            setLoading(false);
+        });
     }, [fetchCatalogProducts, fetchSuppliers, selectedProductId, setSelectedProductId]);
 
     const loadPriceData = useCallback(async () => {
         if (!selectedProductId)
             return;
+        setLoading(true);
         setError(null);
         try {
             const [histRes, vendRes] = await Promise.all([
@@ -73,6 +82,9 @@ export function PricesPage() {
         }
         catch (err) {
             setError(extractErrorMessage(err));
+        }
+        finally {
+            setLoading(false);
         }
     }, [selectedProductId, days]);
 
@@ -120,15 +132,15 @@ export function PricesPage() {
           </button>)}
       </div>
 
-      <div className="card border border-base-content/10 bg-base-200 p-4">
+      <div className="card border border-primary/30 bg-base-200 p-4 ring-1 ring-primary/15">
         <div className="flex flex-wrap items-center gap-3">
-          <select value={selectedProductId} onChange={(e) => setSelectedProductId(e.target.value)} className="select select-bordered select-sm min-w-[260px] flex-1">
+          <select value={selectedProductId} onChange={(e) => setSelectedProductId(e.target.value)} className="select select-bordered select-sm min-w-[260px] flex-1 font-semibold">
             {products.map((p) => (<option key={p.id} value={p.id}>
                 {p.name} ({p.sku})
               </option>))}
           </select>
           <div className="join">
-            {[30, 60, 90, 180].map((d) => (<button key={d} onClick={() => setDays(d)} className={`btn btn-sm join-item ${days === d ? 'btn-primary' : 'btn-outline'}`}>
+            {[30, 60, 90, 180].map((d) => (<button key={d} onClick={() => setDays(d)} className={`btn btn-sm join-item font-semibold ${days === d ? 'btn-primary' : 'btn-outline border-primary/40'}`}>
                 {d}D
               </button>))}
           </div>
@@ -139,34 +151,43 @@ export function PricesPage() {
           <span>{error}</span>
         </div>)}
 
+      {loading && !analytics ? (<WaveLoader fullScreen label="Loading market price analytics..."/>) : (<>
       {analytics && (<div className="stats stats-vertical sm:stats-horizontal w-full border border-base-content/10 bg-base-200 shadow">
           <div className="stat">
             <div className="stat-title text-[11px] uppercase">Current Market Price</div>
             <div className="stat-value text-xl">
-              {analytics.currentPrice !== null
-                ? `₹${analytics.currentPrice.toLocaleString('en-IN')}`
-                : '—'}
+              {loading
+                ? '----'
+                : analytics.currentPrice !== null
+                    ? `₹${analytics.currentPrice.toLocaleString('en-IN')}`
+                    : '—'}
             </div>
             <div className="stat-desc">per {selectedProduct?.unit}</div>
           </div>
           <div className="stat">
             <div className="stat-title text-[11px] uppercase">{days}-Day Average</div>
             <div className="stat-value text-xl">
-              {analytics.avgPrice !== null ? `₹${analytics.avgPrice.toLocaleString('en-IN')}` : '—'}
+              {loading
+                ? '----'
+                : analytics.avgPrice !== null
+                    ? `₹${analytics.avgPrice.toLocaleString('en-IN')}`
+                    : '—'}
             </div>
           </div>
           <div className="stat">
             <div className="stat-title text-[11px] uppercase">Period Low / High</div>
             <div className="stat-value text-base">
-              ₹{analytics.minPrice?.toLocaleString('en-IN') ?? '—'} – ₹
-              {analytics.maxPrice?.toLocaleString('en-IN') ?? '—'}
+              {loading
+                ? '----'
+                : `₹${analytics.minPrice?.toLocaleString('en-IN') ?? '—'} – ₹${analytics.maxPrice?.toLocaleString('en-IN') ?? '—'}`}
             </div>
           </div>
           <div className="stat">
             <div className="stat-title text-[11px] uppercase">{days}-Day Change</div>
-            <div className={`stat-value text-xl ${analytics.periodChangePct >= 0 ? 'text-success' : 'text-error'}`}>
-              {analytics.periodChangePct >= 0 ? '+' : ''}
-              {analytics.periodChangePct}%
+            <div className={`stat-value text-xl ${loading ? 'opacity-60' : analytics.periodChangePct >= 0 ? 'text-success' : 'text-error'}`}>
+              {loading
+                ? '----'
+                : `${analytics.periodChangePct >= 0 ? '+' : ''}${analytics.periodChangePct}%`}
             </div>
           </div>
         </div>)}
@@ -175,20 +196,22 @@ export function PricesPage() {
         <div className="card-body p-5">
           <h2 className="card-title text-sm">Historical Market Price Trend ({days} Days)</h2>
           <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            {loading ? (<div className="flex h-full w-full items-center justify-center">
+                <WaveLoader label={`Loading ${days}-day price trend...`}/>
+              </div>) : (<ResponsiveContainer width="100%" height="100%">
               <LineChart data={chartRows}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#334155"/>
                 <XAxis dataKey="date" stroke="#94a3b8" tick={{ fontSize: 11 }} tickFormatter={(v) => v.slice(5)}/>
                 <YAxis stroke="#94a3b8" tick={{ fontSize: 11 }} domain={['auto', 'auto']} tickFormatter={(v) => `₹${v.toLocaleString('en-IN')}`}/>
                 <Tooltip contentStyle={{
-            backgroundColor: '#0f172a',
-            borderColor: '#334155',
-            borderRadius: '0.5rem',
-            fontSize: '12px',
-        }}/>
+                backgroundColor: '#0f172a',
+                borderColor: '#334155',
+                borderRadius: '0.5rem',
+                fontSize: '12px',
+            }}/>
                 <Line type="monotone" dataKey="price" stroke="#38bdf8" strokeWidth={2} dot={false}/>
               </LineChart>
-            </ResponsiveContainer>
+            </ResponsiveContainer>)}
           </div>
         </div>
       </div>
@@ -220,21 +243,26 @@ export function PricesPage() {
                     </td>
                     <td className="opacity-70">{v.region}</td>
                     <td className="font-semibold">
-                      {v.quotedPrice !== null ? `₹${v.quotedPrice.toLocaleString('en-IN')}` : '—'}
+                      {loading
+                        ? '----'
+                        : v.quotedPrice !== null
+                            ? `₹${v.quotedPrice.toLocaleString('en-IN')}`
+                            : '—'}
                     </td>
                     <td>
-                      {v.availableQty} {selectedProduct?.unit}
+                      {loading ? '----' : `${v.availableQty} ${selectedProduct?.unit}`}
                     </td>
                     <td>
                       <StatusBadge status={v.availabilityStatus}/>
                     </td>
-                    <td>{Math.round(v.reliabilityScore * 100)}%</td>
+                    <td>{loading ? '----' : `${Math.round(v.reliabilityScore * 100)}%`}</td>
                   </tr>))}
               </tbody>
             </table>
           </div>
         </div>
       </div>
+      </>)}
 
       {showLogModal && (<dialog className="modal modal-open">
           <div className="modal-box border border-base-content/15 bg-base-200">

@@ -38,6 +38,7 @@ export const useAuthStore = create((set, get) => ({
         const res = await erpApi.register(name, email, password, role);
         return {
             verificationRequired: res.verificationRequired,
+            approvalRequired: Boolean(res.approvalRequired),
             emailSent: res.emailSent,
             message: res.message,
             email: res.user.email,

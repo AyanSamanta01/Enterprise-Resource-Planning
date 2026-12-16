@@ -66,6 +66,16 @@ export const erpApi = {
         return res.data.data;
     },
 
+    async approveUserApplication(id) {
+        const res = await apiClient.post(`/auth/users/${id}/approve`);
+        return res.data.data;
+    },
+
+    async rejectUserApplication(id) {
+        const res = await apiClient.post(`/auth/users/${id}/reject`);
+        return res.data.data;
+    },
+
     // Suppliers
     async listSuppliers() {
         const res = await apiClient.get('/suppliers');
@@ -182,22 +192,39 @@ export const erpApi = {
         return res.data.data;
     },
 
-    // Dashboard
+    // Dashboard & Audit
     async getDashboardKpis() {
         const res = await apiClient.get('/dashboard/kpis');
         return res.data.data;
     },
 
+    async getAuditLogs(params) {
+        const res = await apiClient.get('/audit-logs', { params });
+        return res.data.data;
+    },
+
+    async downloadAuditLogsCsv(params, filename = 'audit-logs.csv') {
+        const res = await apiClient.get('/audit-logs/export.csv', {
+            params,
+            responseType: 'blob',
+        });
+        triggerCsvDownload(res.data, filename);
+    },
+
     // Reports
     async downloadCsv(type) {
         const res = await apiClient.get(`/reports/${type}.csv`, { responseType: 'blob' });
-        const url = window.URL.createObjectURL(new Blob([res.data]));
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', `${type}-report.csv`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
+        triggerCsvDownload(res.data, `${type}-report.csv`);
     },
 };
+
+function triggerCsvDownload(blobData, filename) {
+    const url = window.URL.createObjectURL(new Blob([blobData], { type: 'text/csv;charset=utf-8;' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+}

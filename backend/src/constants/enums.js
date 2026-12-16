@@ -4,6 +4,12 @@ export const Role = Object.freeze({
   VIEWER: 'VIEWER',
 });
 
+export const ApprovalStatus = Object.freeze({
+  APPROVED: 'APPROVED',
+  PENDING: 'PENDING',
+  REJECTED: 'REJECTED',
+});
+
 export const AvailabilityStatus = Object.freeze({
   IN_STOCK: 'IN_STOCK',
   LOW_STOCK: 'LOW_STOCK',

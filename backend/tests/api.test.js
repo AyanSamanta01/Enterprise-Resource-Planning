@@ -356,7 +356,7 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
             expect(logoutRes.body.data.loggedOut).toBe(true);
         }, 60000);
 
-        it('requires email verification after role-based registration before login succeeds', async () => {
+        it('requires admin approval for MANAGER/ADMIN registration before verification and login succeed', async () => {
             const email = `reg-role-${Date.now()}@erp.local`;
             const regRes = await request(app).post('/api/v1/auth/register').send({
                 name: 'Role Select Test User',
@@ -367,12 +367,50 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
 
             expect(regRes.status).toBe(201);
             expect(regRes.body.data.user.role).toBe('MANAGER');
+            expect(regRes.body.data.user.approvalStatus).toBe('PENDING');
+            expect(regRes.body.data.approvalRequired).toBe(true);
             expect(regRes.body.data.user.isEmailVerified).toBe(false);
             expect(regRes.body.data.verificationRequired).toBe(true);
             const createdId = regRes.body.data.user.id;
 
             try {
-                // Unverified login must be blocked with 403 EMAIL_NOT_VERIFIED
+                // Pending login must be blocked with 403 APPROVAL_PENDING
+                const pendingLogin = await request(app).post('/api/v1/auth/login').send({
+                    email,
+                    password: 'Password@123',
+                });
+                expect(pendingLogin.status).toBe(403);
+                expect(pendingLogin.body.error.code).toBe('APPROVAL_PENDING');
+
+                // Admin logs in and clicks OK / Approve
+                const adminLogin = await request(app)
+                    .post('/api/v1/auth/login')
+                    .send({ email: adminEmail, password: adminPass });
+                expect(adminLogin.status).toBe(200);
+                const adminHeader = { Authorization: `Bearer ${adminLogin.body.data.tokens.accessToken}` };
+
+                const approveRes = await request(app)
+                    .post(`/api/v1/auth/users/${createdId}/approve`)
+                    .set(adminHeader);
+                expect(approveRes.status).toBe(200);
+                expect(approveRes.body.data.user.approvalStatus).toBe('APPROVED');
+
+                // Admin cannot change own role, but can change another user's role
+                const adminId = adminLogin.body.data.user.id;
+                const selfRoleRes = await request(app)
+                    .patch(`/api/v1/auth/users/${adminId}/role`)
+                    .set(adminHeader)
+                    .send({ role: 'VIEWER' });
+                expect(selfRoleRes.status).toBe(403);
+                expect(selfRoleRes.body.error.code).toBe('FORBIDDEN');
+
+                const otherRoleRes = await request(app)
+                    .patch(`/api/v1/auth/users/${createdId}/role`)
+                    .set(adminHeader)
+                    .send({ role: 'MANAGER' });
+                expect(otherRoleRes.status).toBe(200);
+
+                // Approved but unverified login must now be blocked with 403 EMAIL_NOT_VERIFIED
                 const blockedLogin = await request(app).post('/api/v1/auth/login').send({
                     email,
                     password: 'Password@123',
@@ -444,5 +482,31 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
                 await UserModel.deleteOne({ _id: createdId });
             }
         }, 20000);
+
+        it('exports audit logs CSV across 1m/3m/6m durations and custom from/to date range', async () => {
+            const adminLogin = await request(app)
+                .post('/api/v1/auth/login')
+                .send({ email: adminEmail, password: adminPass });
+            expect(adminLogin.status).toBe(200);
+            const adminToken = adminLogin.body.data.tokens.accessToken;
+
+            const oneMonthRes = await request(app)
+                .get('/api/v1/audit-logs/export.csv?duration=1m')
+                .set('Authorization', `Bearer ${adminToken}`);
+            expect(oneMonthRes.status).toBe(200);
+            expect(oneMonthRes.headers['content-type']).toContain('text/csv');
+            expect(oneMonthRes.text).toContain('Timestamp (ISO),Action,Entity Type');
+
+            const customRangeRes = await request(app)
+                .get('/api/v1/audit-logs/export.csv?duration=custom&from=2025-01-01&to=2030-12-31')
+                .set('Authorization', `Bearer ${adminToken}`);
+            expect(customRangeRes.status).toBe(200);
+            expect(customRangeRes.headers['content-disposition']).toContain('audit-logs-2025-01-01-to-2030-12-31.csv');
+
+            const invalidRangeRes = await request(app)
+                .get('/api/v1/audit-logs/export.csv?duration=custom&from=2026-12-10&to=2026-12-01')
+                .set('Authorization', `Bearer ${adminToken}`);
+            expect(invalidRangeRes.status).toBe(400);
+        }, 15000);
     });
 });
