@@ -97,8 +97,6 @@ Frontend runs at `http://localhost:5173`.
 | Role | Email | Password | Permissions |
 |---|---|---|---|
 | `ADMIN` | `admin@erp.local` | `Admin@123` | Full access, product deletion, elevated registration approvals & case reopen, user role management, audit export |
-| `MANAGER` | `manager@erp.local` | `Manager@123` | Create/edit products, stock movements, price logs, personal price alerts, train & generate ML forecasts |
-| `VIEWER` | `viewer@erp.local` | `Viewer@123` | Read-only dashboards, availability views, price charts, personal price alerts, forecasts, CSV exports |
 
 ---
 
