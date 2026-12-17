@@ -3,9 +3,11 @@ import { connectDatabase, disconnectDatabase } from './config/db.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { startScheduledJobs } from './jobs/scheduler.js';
+import { ensureDefaultAdmin } from './seed/defaultAdmin.js';
 
 async function bootstrap() {
     await connectDatabase();
+    await ensureDefaultAdmin();
 
     const app = createApp();
     const server = app.listen(env.PORT, () => {

@@ -6,6 +6,8 @@ import { EmailVerificationTokenModel } from '../models/EmailVerificationToken.js
 import { InventoryItemModel } from '../models/InventoryItem.js';
 import { InventoryMovementModel } from '../models/InventoryMovement.js';
 import { MlModelRegistryModel } from '../models/MlModelRegistry.js';
+import { NotificationModel } from '../models/Notification.js';
+import { PriceAlertModel } from '../models/PriceAlert.js';
 import { PriceForecastModel } from '../models/PriceForecast.js';
 import { PriceHistoryModel } from '../models/PriceHistory.js';
 import { ProductModel } from '../models/Product.js';
@@ -28,6 +30,8 @@ export async function syncAllIndexes() {
         AuditLogModel.syncIndexes(),
         MlModelRegistryModel.syncIndexes(),
         PurchaseOrderModel.syncIndexes(),
+        NotificationModel.syncIndexes(),
+        PriceAlertModel.syncIndexes(),
     ]);
 }
 

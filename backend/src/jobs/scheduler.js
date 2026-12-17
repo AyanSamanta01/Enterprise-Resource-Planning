@@ -4,7 +4,10 @@ import { mlClient } from '../config/mlClient.js';
 import { AuditLogModel } from '../models/AuditLog.js';
 import { InventoryItemModel } from '../models/InventoryItem.js';
 import { ProductModel } from '../models/Product.js';
+import { UserModel } from '../models/User.js';
+import { NotificationType } from '../constants/enums.js';
 import { forecastsService } from '../modules/forecasts/forecasts.service.js';
+import { notificationsService } from '../modules/notifications/notifications.service.js';
 import { computeAvailabilityStatus } from '../utils/availability.js';
 
 export function startScheduledJobs() {
@@ -46,6 +49,22 @@ export function startScheduledJobs() {
                     entityId: 'SYSTEM_CRON',
                     metadataJson: { alertCount: alerts.length, alerts },
                 });
+
+                const managersAndAdmins = await UserModel.find({
+                    role: { $in: ['ADMIN', 'MANAGER'] },
+                    isActive: true,
+                    approvalStatus: 'APPROVED',
+                }).select('_id').lean();
+
+                await Promise.all(managersAndAdmins.map((u) => notificationsService.createUserNotification({
+                    userId: String(u._id),
+                    type: NotificationType.LOW_STOCK_ALERT,
+                    title: `${alerts.length} Low/Out-of-Stock SKU${alerts.length > 1 ? 's' : ''}`,
+                    message: `Scheduled inventory scan flagged ${alerts.slice(0, 3).map((a) => `${a.name} (${a.availableQty})`).join(', ')}${alerts.length > 3 ? ` +${alerts.length - 3} more` : ''}.`,
+                    severity: 'warning',
+                    link: '/products',
+                    metadata: { alertCount: alerts.length },
+                }).catch(() => {})));
             }
         }
         catch (err) {

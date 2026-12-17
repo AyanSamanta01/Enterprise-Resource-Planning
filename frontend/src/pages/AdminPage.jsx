@@ -1,4 +1,4 @@
-import { BellRing, Calendar, Check, CheckCircle2, ChevronDown, ClipboardList, Cpu, Database, Download, Lock, MailCheck, RefreshCw, Shield, Users, X } from 'lucide-react';
+import { BellRing, Calendar, Check, CheckCircle2, ChevronDown, ClipboardList, Cpu, Database, Download, Lock, MailCheck, RefreshCw, RotateCcw, Shield, ShieldAlert, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { extractErrorMessage } from '../api/client';
@@ -19,6 +19,7 @@ export function AdminPage() {
     const { user, isAdmin, canEdit } = useAuthRoles();
     const navigate = useNavigate();
     const fetchPendingApprovals = useErpStore((s) => s.fetchPendingApprovals);
+    const fetchNotifications = useErpStore((s) => s.fetchNotifications);
     const showNotification = useToastStore((s) => s.showNotification);
 
     const [health, setHealth] = useState(null);
@@ -29,6 +30,7 @@ export function AdminPage() {
     const [actingUserId, setActingUserId] = useState(null);
     const [draftRoles, setDraftRoles] = useState({});
     const [roleUpdateState, setRoleUpdateState] = useState({});
+    const [reopenedCaseRoles, setReopenedCaseRoles] = useState({});
     const todayDate = new Date();
     const todayIso = formatDateInput(todayDate);
     const defaultFromDate = new Date(todayDate);
@@ -83,21 +85,60 @@ export function AdminPage() {
         loadAdminData();
     }, [isAdmin, loadHealth, loadAdminData]);
 
-    const pendingApplications = users.filter((u) => u.approvalStatus === 'PENDING');
+    const reopenedApplications = users.filter((u) => u.approvalStatus === 'PENDING' && reopenedCaseRoles[u.id] !== undefined);
+    const pendingApplications = users.filter((u) => u.approvalStatus === 'PENDING' && reopenedCaseRoles[u.id] === undefined);
 
-    async function handleApproveApplication(target) {
+    async function handleApproveApplication(target, overrideRole) {
         setActingUserId(target.id);
         setMessage(null);
         setError(null);
         try {
+            if (overrideRole && overrideRole !== target.role) {
+                await erpApi.updateUserRole(target.id, overrideRole);
+            }
             const res = await erpApi.approveUserApplication(target.id);
             setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, ...res.user } : u)));
+            setReopenedCaseRoles((prev) => {
+                if (prev[target.id] === undefined)
+                    return prev;
+                const copy = { ...prev };
+                delete copy[target.id];
+                return copy;
+            });
             setMessage(res.message);
             showNotification({
                 variant: res.emailSent ? 'success' : 'warning',
                 title: res.emailSent ? 'Application Approved & Email Sent!' : 'Approved (Email Warning)',
                 message: res.message,
                 durationMs: 5000,
+            });
+            fetchNotifications();
+            await loadAdminData();
+        }
+        catch (err) {
+            setError(extractErrorMessage(err));
+        }
+        finally {
+            setActingUserId(null);
+        }
+    }
+
+    async function handleSaveReopenedRole(target) {
+        const nextRole = reopenedCaseRoles[target.id];
+        if (!nextRole || nextRole === target.role)
+            return;
+        setActingUserId(target.id);
+        setMessage(null);
+        setError(null);
+        try {
+            const updated = await erpApi.updateUserRole(target.id, nextRole);
+            setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, role: updated.role } : u)));
+            setMessage(`Selected role ${updated.role} for ${updated.name}. Click OK to approve and send verification Gmail.`);
+            showNotification({
+                variant: 'success',
+                title: 'Role Selected',
+                message: `${updated.name} role updated to ${updated.role}. Click OK to approve & email.`,
+                durationMs: 4000,
             });
             await loadAdminData();
         }
@@ -116,7 +157,55 @@ export function AdminPage() {
         try {
             const updated = await erpApi.rejectUserApplication(target.id);
             setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, ...updated } : u)));
-            setMessage(`Declined ${target.role} application for ${target.email}.`);
+            setReopenedCaseRoles((prev) => {
+                if (prev[target.id] === undefined)
+                    return prev;
+                const copy = { ...prev };
+                delete copy[target.id];
+                return copy;
+            });
+            setDraftRoles((prev) => {
+                if (!prev[target.id])
+                    return prev;
+                const copy = { ...prev };
+                delete copy[target.id];
+                return copy;
+            });
+            setRoleUpdateState((prev) => {
+                if (!prev[target.id])
+                    return prev;
+                const copy = { ...prev };
+                delete copy[target.id];
+                return copy;
+            });
+            setMessage(`Declined ${target.role} application for ${target.email}. Role selection is now locked until reopened.`);
+            fetchNotifications();
+            await loadAdminData();
+        }
+        catch (err) {
+            setError(extractErrorMessage(err));
+        }
+        finally {
+            setActingUserId(null);
+        }
+    }
+
+    async function handleReopenApplication(target) {
+        setActingUserId(target.id);
+        setMessage(null);
+        setError(null);
+        try {
+            const reopened = await erpApi.reopenUserApplication(target.id);
+            setUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, ...reopened } : u)));
+            setReopenedCaseRoles((prev) => ({ ...prev, [target.id]: reopened.role }));
+            setMessage(`Case reopened for ${reopened.name}. Select the role right here and click OK to approve.`);
+            showNotification({
+                variant: 'info',
+                title: 'Case Reopened',
+                message: `Role selection unlocked for ${reopened.name}. Pick a role and click OK to approve.`,
+                durationMs: 4500,
+            });
+            fetchNotifications();
             await loadAdminData();
         }
         catch (err) {
@@ -202,9 +291,9 @@ export function AdminPage() {
         }
     }
 
-    function handleRoleSelect(targetUser, nextRole) {
+      function handleRoleSelect(targetUser, nextRole) {
         setOpenRoleMenuId(null);
-        if (targetUser.id === user?.id) {
+        if (targetUser.id === user?.id || targetUser.approvalStatus === 'REJECTED') {
             return;
         }
         if (nextRole === targetUser.role) {
@@ -399,6 +488,76 @@ export function AdminPage() {
           </div>
         </div>)}
 
+      {/* Reopened Role Cases (Shown only when a rejected case is reopened) */}
+      {isAdmin && reopenedApplications.length > 0 && (<div className="card border border-sky-400/45 bg-sky-500/10 shadow-md">
+          <div className="card-body gap-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 text-sky-400">
+                <ShieldAlert className="h-5 w-5"/>
+                <h2 className="text-base font-bold">
+                  Reopened Role Case ({reopenedApplications.length})
+                </h2>
+              </div>
+              <span className="badge badge-info badge-sm font-semibold">
+                Case Opened — Select Role &amp; Approve
+              </span>
+            </div>
+            <p className="text-xs opacity-85">
+              Select the role for this reopened case, optionally click <strong>Apply Role</strong>, and click <strong>OK</strong> to approve &amp; send the Gmail verification link (or <strong>Decline</strong> to re-lock).
+            </p>
+            <div className="space-y-2.5 pt-1">
+              {reopenedApplications.map((caseUser) => {
+                const isBusy = actingUserId === caseUser.id;
+                const selectedCaseRole = reopenedCaseRoles[caseUser.id] ?? caseUser.role;
+                const roleChanged = selectedCaseRole !== caseUser.role;
+
+                return (<div key={caseUser.id} className="clay-surface flex flex-col justify-between gap-3 p-3.5 lg:flex-row lg:items-center">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold">{caseUser.name}</span>
+                        <span className="badge badge-info badge-soft badge-xs font-bold uppercase">
+                          CASE REOPENED
+                        </span>
+                        <span className="badge badge-primary badge-xs font-bold uppercase">
+                          {caseUser.role}
+                        </span>
+                      </div>
+                      <p className="text-xs opacity-75">{caseUser.email}</p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label={`Select role for ${caseUser.name}`}
+                        disabled={isBusy}
+                        value={selectedCaseRole}
+                        onChange={(e) => setReopenedCaseRoles((prev) => ({
+                          ...prev,
+                          [caseUser.id]: e.target.value,
+                        }))}
+                        className="select select-bordered select-sm h-8 min-h-8 w-32 font-semibold"
+                      >
+                        <option value="ADMIN">ADMIN</option>
+                        <option value="MANAGER">MANAGER</option>
+                        <option value="VIEWER">VIEWER</option>
+                      </select>
+                      {roleChanged && (<button type="button" disabled={isBusy} onClick={() => handleSaveReopenedRole(caseUser)} className="btn btn-outline btn-primary btn-sm h-8 min-h-8">
+                          Apply Role
+                        </button>)}
+                      <button type="button" disabled={isBusy} onClick={() => handleApproveApplication(caseUser, selectedCaseRole)} className="btn btn-success btn-sm h-8 min-h-8 gap-1.5 text-white">
+                        {isBusy ? (<span className="loading loading-spinner loading-xs"/>) : (<Check className="h-4 w-4"/>)}
+                        {isBusy ? 'Sending...' : 'OK'}
+                      </button>
+                      <button type="button" disabled={isBusy} onClick={() => handleRejectApplication(caseUser)} className="btn btn-outline btn-error btn-sm h-8 min-h-8 gap-1">
+                        <X className="h-4 w-4"/>
+                        Decline
+                      </button>
+                    </div>
+                  </div>);
+              })}
+            </div>
+          </div>
+        </div>)}
+
       <div className="stats stats-vertical sm:stats-horizontal w-full border border-base-content/10 bg-base-200 shadow">
         <div className="stat">
           <div className="stat-figure text-success">
@@ -471,14 +630,17 @@ export function AdminPage() {
                 <tbody>
                   {users.map((u, idx) => {
                     const isSelf = u.id === user?.id;
+                    const isRejected = u.approvalStatus === 'REJECTED';
+                    const isRoleLocked = isSelf || isRejected;
+                    const isBusyRow = actingUserId === u.id;
                     const draftRole = draftRoles[u.id];
                     const selectedRole = draftRole ?? u.role;
-                    const hasPendingRole = Boolean(!isSelf && draftRole && draftRole !== u.role);
+                    const hasPendingRole = Boolean(!isRoleLocked && draftRole && draftRole !== u.role);
                     const phase = roleUpdateState[u.id];
                     const isSavingRole = phase === 'saving';
                     const isRoleActive = phase === 'active';
                     const isSameRole = phase === 'same';
-                    const isMenuOpen = openRoleMenuId === u.id;
+                    const isMenuOpen = openRoleMenuId === u.id && !isRoleLocked;
                     const openUpward = idx > 0 && idx >= users.length - 2;
                     return (<tr key={u.id}>
                       <td className="font-medium">
@@ -495,13 +657,17 @@ export function AdminPage() {
                           <div className="relative shrink-0" data-role-dropdown="">
                             <button
                               type="button"
-                              disabled={isSelf || isSavingRole}
+                              disabled={isRoleLocked || isSavingRole}
                               aria-haspopup="listbox"
                               aria-expanded={isMenuOpen}
-                              title={isSelf ? 'You cannot change your own role' : 'Select user role'}
+                              title={isSelf
+                                ? 'You cannot change your own role'
+                                : isRejected
+                                    ? 'Rejected application — Reopen case first before selecting a role'
+                                    : 'Select user role'}
                               onClick={() => setOpenRoleMenuId((prev) => (prev === u.id ? null : u.id))}
                               className={`clay-surface flex h-7 w-28 items-center justify-between rounded-xl px-2.5 text-xs font-medium transition-all ${
-                                isSelf || isSavingRole
+                                isRoleLocked || isSavingRole
                                   ? 'cursor-not-allowed opacity-60'
                                   : isMenuOpen
                                       ? 'ring-2 ring-primary/45'
@@ -509,12 +675,14 @@ export function AdminPage() {
                               }`}
                             >
                               <span>{selectedRole}</span>
-                              <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition-transform duration-200 ${isMenuOpen ? 'rotate-180' : ''}`}/>
+                              {isRejected
+                                ? <Lock className="h-3.5 w-3.5 text-rose-400"/>
+                                : <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition-transform duration-200 ${isMenuOpen ? 'rotate-180' : ''}`}/>}
                             </button>
 
-                            {isMenuOpen && !isSelf && (<ul
+                            {isMenuOpen && (<ul
                                 role="listbox"
-                                className={`clay-card animate-page-enter absolute left-0 z-50 w-32 rounded-2xl p-1.5 ${
+                                className={`clay-popover animate-page-enter absolute left-0 z-50 w-32 rounded-2xl p-1.5 ${
                                   openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
                                 }`}
                               >
@@ -541,6 +709,16 @@ export function AdminPage() {
                               </ul>)}
                           </div>
                           {isSelf && (<Lock className="h-3.5 w-3.5 shrink-0 opacity-60" title="Own role locked"/>)}
+                          {isRejected && (<button
+                              type="button"
+                              disabled={isBusyRow}
+                              onClick={() => handleReopenApplication(u)}
+                              title="Reopen rejected case to unlock role selection"
+                              className="btn btn-warning btn-xs h-7 min-h-7 shrink-0 gap-1 rounded-xl px-2.5 text-[11px] font-semibold text-slate-950"
+                            >
+                              {isBusyRow ? (<span className="loading loading-spinner loading-xs"/>) : (<RotateCcw className="h-3 w-3"/>)}
+                              Reopen Case
+                            </button>)}
                           {hasPendingRole && (<div className="animate-page-enter flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-400/35 bg-amber-500/10 px-2 py-1 transition-all duration-300">
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
                                 <span className={`h-1.5 w-1.5 rounded-full bg-amber-400 ${isSavingRole ? 'animate-ping' : 'animate-pulse'}`}/>

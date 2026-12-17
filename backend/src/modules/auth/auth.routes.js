@@ -23,6 +23,7 @@ router.delete('/me', authenticate, validate(deleteOwnAccountSchema), authControl
 router.get('/users', authenticate, authorize(Role.ADMIN), authController.listUsers);
 router.post('/users/:id/approve', authenticate, authorize(Role.ADMIN), validate(userIdParamSchema), authController.approveUserApplication);
 router.post('/users/:id/reject', authenticate, authorize(Role.ADMIN), validate(userIdParamSchema), authController.rejectUserApplication);
+router.post('/users/:id/reopen', authenticate, authorize(Role.ADMIN), validate(userIdParamSchema), authController.reopenUserApplication);
 router.patch('/users/:id/role', authenticate, authorize(Role.ADMIN), validate(updateUserRoleSchema), authController.updateUserRole);
 
 export const authRoutes = router;

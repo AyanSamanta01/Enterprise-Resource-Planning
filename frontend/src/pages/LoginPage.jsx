@@ -41,8 +41,8 @@ export function LoginPage({ initialMode = 'login' }) {
     const loginForm = useForm({
         resolver: zodResolver(loginSchema),
         defaultValues: {
-            email: 'admin@erp.local',
-            password: 'Admin@123',
+            email: '',
+            password: '',
         },
     });
 
@@ -145,16 +145,6 @@ export function LoginPage({ initialMode = 'login' }) {
         setResendStatus(null);
     }
 
-    function fillDemo(demoEmail, demoPass) {
-        if (isAuthBusy)
-            return;
-        if (isRegister) {
-            slideTo(false);
-        }
-        loginForm.setValue('email', demoEmail, { shouldValidate: true });
-        loginForm.setValue('password', demoPass, { shouldValidate: true });
-    }
-
     const labelHighlightClass = 'fieldset-legend text-xs font-semibold tracking-wide text-white drop-shadow-[0_1px_6px_rgba(56,189,248,0.4)]';
 
     const inputGlassClass = `input relative flex w-full items-center gap-2.5 rounded-2xl border border-white/25 bg-white/[0.08] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.24),inset_0_2px_6px_rgba(2,6,23,0.2)] backdrop-blur-md transition-all duration-300 focus-within:border-sky-300/85 focus-within:bg-white/[0.13] focus-within:shadow-[0_0_20px_rgba(56,189,248,0.28),inset_0_1px_0_rgba(255,255,255,0.4)] ${isAuthBusy ? 'cursor-not-allowed opacity-60' : ''}`;
@@ -192,7 +182,7 @@ export function LoginPage({ initialMode = 'login' }) {
           <label className={inputGlassClass}>
             <span key={`login-email-${slideCycle}`} aria-hidden="true" className="liquid-field-ring" style={{ animationDelay: '0.4s' }}/>
             <Mail className="h-4 w-4 text-sky-200"/>
-            <input type="email" disabled={isAuthBusy} className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed" {...loginForm.register('email')}/>
+            <input type="email" placeholder="name@company.com" disabled={isAuthBusy} className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed" {...loginForm.register('email')}/>
           </label>
           {loginForm.formState.errors.email && (<p className="text-xs font-medium text-rose-300">{loginForm.formState.errors.email.message}</p>)}
         </fieldset>
@@ -202,7 +192,7 @@ export function LoginPage({ initialMode = 'login' }) {
           <label className={inputGlassClass}>
             <span key={`login-pass-${slideCycle}`} aria-hidden="true" className="liquid-field-ring" style={{ animationDelay: '0.52s' }}/>
             <Lock className="h-4 w-4 text-sky-200"/>
-            <input type="password" disabled={isAuthBusy} className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed" {...loginForm.register('password')}/>
+            <input type="password" placeholder="Enter your password" disabled={isAuthBusy} className="grow bg-transparent text-sm font-medium text-white placeholder:text-white/60 focus:outline-none disabled:cursor-not-allowed" {...loginForm.register('password')}/>
           </label>
           {loginForm.formState.errors.password && (<p className="text-xs font-medium text-rose-300">{loginForm.formState.errors.password.message}</p>)}
         </fieldset>
@@ -212,22 +202,6 @@ export function LoginPage({ initialMode = 'login' }) {
           {isLoggingIn ? 'Loading.....' : 'Sign In to ERP'}
         </button>
       </form>
-
-      <div className="divider my-4 text-[11px] font-semibold uppercase tracking-wider text-white/85 before:bg-white/25 after:bg-white/25">
-        Quick Demo Credentials
-      </div>
-
-      <div className="grid grid-cols-3 gap-2">
-        <button type="button" disabled={isAuthBusy} onClick={() => fillDemo('admin@erp.local', 'Admin@123')} className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50">
-          ADMIN
-        </button>
-        <button type="button" disabled={isAuthBusy} onClick={() => fillDemo('manager@erp.local', 'Manager@123')} className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50">
-          MANAGER
-        </button>
-        <button type="button" disabled={isAuthBusy} onClick={() => fillDemo('viewer@erp.local', 'Viewer@123')} className="liquid-shine-btn btn btn-xs rounded-xl border border-white/30 bg-white/[0.1] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-xl transition hover:border-sky-300/80 hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50">
-          VIEWER
-        </button>
-      </div>
     </div>);
 
     const registerFormBlock = (<div className="flex h-full flex-col justify-center">

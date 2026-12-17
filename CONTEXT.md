@@ -17,7 +17,7 @@
 
 ## 2. High-Level Objectives
 1. **Real-Time Product Availability & Inventory ERP:** Track product stock across suppliers/warehouses, compute availability statuses (`IN_STOCK`, `LOW_STOCK`, `OUT_OF_STOCK`), record stock movements and stock reservations transactionally, and alert when stock drops below `reorder_level`.
-2. **Market Price Intelligence:** Maintain time-series market prices per product and supplier/source (single entry and bulk feed ingestion), support multi-vendor price comparison, and surface price fluctuations.
+2. **Market Price Intelligence & Real-Time Alerts:** Maintain time-series market prices per product and supplier/source (single entry and bulk feed ingestion), support multi-vendor price comparison, allow any user to configure personal Target Price (`<=`/`>=`) or Lowest Historical Rate alerts, and deliver instant in-app SSE + chime + Gmail notifications strictly to the alert creator.
 3. **Reliable ML Future Price Forecasting:** Train and evaluate machine learning models on historical prices plus calendar, lag, rolling, momentum, and inventory context features to predict future prices across configurable horizons (7, 14, 30 days) with confidence intervals and procurement signals (`BUY_NOW`, `WAIT`, `HOLD`).
 4. **Production-Grade Backend & RBAC:** Provide a fully fledged, well-structured Node.js/Express (ES Modules) backend with JWT auth + token rotation/revocation, Gmail verification, RBAC, Zod validation, Mongoose ACID transactions, audit logging, TTL caching, request tracing, compression, OpenAPI specification, scheduled cron jobs, automated Vitest/Supertest tests, and resilient HTTP integration with the Python ML service.
 
@@ -27,12 +27,12 @@
 The application uses a **three-tier decoupled architecture** so business/ERP logic stays in Node.js while heavy numerical/ML training and inference run in Python:
 
 1. **Frontend (`React 19` + `JavaScript` + `Vite` + `Tailwind CSS v4` + `DaisyUI v5` + `Zustand` + `React Hook Form` + `Recharts`)**
-   - State management via **Zustand** (`useAuthStore`, `useUiStore` with `persist`, `useErpStore` with KPI/catalog caching, `useToastStore` for top-of-page alerts).
+   - State management via **Zustand** (`useAuthStore`, `useUiStore` with `persist`, `useErpStore` with KPI/catalog/notifications/alerts state and real-time `receiveRealtimeNotification`, `useToastStore` for top-of-page alerts).
    - Forms validated with **React Hook Form** + `@hookform/resolvers/zod`.
-   - Enterprise UI built with **DaisyUI v5**, Liquid Glass sliding auth (`LoginPage` & `VerifyEmailPage` unchanged), and a **subtle hybrid Claymorphism + Frosted Glassmorphism** authenticated ERP shell (`.erp-clay-shell` with frosted backdrops, subtle `0.65rem`–`0.85rem` rounded corners, solid high-contrast inputs/selects/options, viewport-centered modals above `z-50` navbars across both Dark `night` and Light `corporate` themes), full-width sticky top navigation bar with hamburger-to-cross animated full-height flush side drawer (`Layout`), route-change wave sweep & `WaveLoader` waveform loading states (including chart-only waveform loading with `----` metric placeholders on day-window changes in `PricesPage` and `ForecastsPage`), floating `UserProfileMenu` (first-letter avatar, `ThemeSlideToggle`, settings navigation, red hover-shine Sign Out), role-locked `System & Audit` access (`ADMIN` only; locked with `"You are not eligible for that"` notification for `MANAGER` & `VIEWER`), `PurchaseOrdersPage` (`DRAFT -> APPROVED -> RECEIVED` ACID restock workflow, Draft PO modal with live PO total, one-click pre-fill from `ForecastsPage` `BUY_NOW` signals & `PricesPage` vendor quotes), `ForecastsPage` Live Model Accuracy & Drift Monitor (`TRAINED MAPE` vs `Realized MAPE` & Drift status), `AdminPage` (pending `MANAGER`/`ADMIN` registration approvals, fixed-column RBAC User Management with locked self-role, inline `Pending...` / `Apply` / `Cancel` -> `Role Active` staged updates, same-role warning feedback, and **Recent Audit Logs** top-right CSV **Export / Download** with `Date to Date`, `1 Month`, `3 Months`, `6 Months` durations), dedicated `AccountSettingsPage` (profile/address/DOB editing, locked role/email, password update, confirmed permanent account deletion), and **Recharts** historical vs. predicted price trajectory + confidence interval charts.
+   - Enterprise UI built with **DaisyUI v5**, Liquid Glass sliding auth (`LoginPage` without Quick Demo Credentials block & `VerifyEmailPage`), and a **subtle hybrid Claymorphism + Frosted Glassmorphism** authenticated ERP shell (`.erp-clay-shell` with opaque `.clay-popover` dropdowns, solid high-contrast inputs/selects, Dark `night` & Light `corporate` themes), full-width sticky top navigation bar with live SSE `NotificationBell` (Web Audio chime + mute toggle, `All`/`Unread` filters, all user/admin/price alerts unified in one inbox), hamburger-to-cross side drawer (`Layout`), `WaveLoader` transitions, floating `UserProfileMenu`, role-locked `System & Audit`, `PurchaseOrdersPage` (spaced filter tabs), `ProductsPage` (left-aligned spaced action buttons), `PricesPage` (personal Target Price & Lowest-Rate Alerts UI), `ForecastsPage` Live Accuracy & Drift Monitor, `AdminPage` (pending/reopened approvals, rejected-case role lock until `Reopen Case`, RBAC User Management, CSV audit export), `AccountSettingsPage`, and **Recharts** visualizations.
 2. **Core ERP Backend (`Node.js` + `Express.js` + `JavaScript ESM` + `Mongoose` + `MongoDB Atlas`)**
-   - REST API (`/api/v1/...`) with OpenAPI 3.0 contract (`GET /api/v1/openapi.json`).
-   - JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), role-selected registration (`VIEWER` immediate verification email; `MANAGER`/`ADMIN` queued for Admin approval before verification email is sent via Google Apps Script HTTPS webhook `GMAIL_WEBHOOK_URL` or Nodemailer SMTP fallback `mailer.js`), 24h email verification (`email_verification_tokens`), logout revocation, self-service profile updates & permanent account deletion (`GET/PATCH/DELETE /api/v1/auth/me`), password change, and RBAC (`ADMIN`, `MANAGER`, `VIEWER`) with backend self-role modification block (`403`).
+   - REST API (`/api/v1/...`) with OpenAPI 3.0 contract (`GET /api/v1/openapi.json`) and real-time SSE stream (`GET /api/v1/notifications/stream` via `notificationBroker.js` with `compression` bypass).
+   - Automatic Default Admin startup bootstrap (`ensureDefaultAdmin` in `backend/src/seed/defaultAdmin.js`) creating `admin@gmail.com` / `Admin@123` if no active approved admin exists; JWT access + rotating refresh tokens stored in MongoDB (`refresh_tokens` with TTL auto-expiry), role-selected registration (`VIEWER` immediate verification email; `MANAGER`/`ADMIN` queued for Admin approval + Bell notification before Gmail verification link is sent via `mailer.js`), rejected-case role lock (`updateUserRole` blocks `REJECTED` until reopened via `POST /users/:id/reopen`), 24h email verification, self-service profile & deletion (`GET/PATCH/DELETE /api/v1/auth/me`), and RBAC (`ADMIN`, `MANAGER`, `VIEWER`).
    - Zod schema validation (including 24-hex MongoDB ObjectId checks), Mongoose ACID transactions (`session.withTransaction`), TTL in-memory cache with prefix invalidation, `X-Request-Id` structured access logging, gzip `compression`, `helmet`, `cors`, auth rate limiting, and `node-cron` scheduled jobs.
    - Keeps trained `.joblib` artifacts on disk (`ml-service/artifacts/`) while persisting ML model metadata, versions, and metrics in MongoDB (`ml_model_registry`).
    - Calls the ML microservice over HTTP with `AbortSignal.timeout`, exponential backoff retries on 5xx/network failures (4xx errors fail fast), and a deterministic statistical fallback (`NODE_EWMA_TREND_FALLBACK`) if the ML service is offline.
@@ -54,26 +54,28 @@ ERP/
 │   ├── vite.config.js
 │   ├── package.json
 │   └── src/
-│       ├── api/               # Axios client (auto token refresh) & endpoints
-│       ├── components/        # Layout, WaveLoader, UserProfileMenu, ThemeSlideToggle, StatusBadge, RecommendationBadge, ForecastChart
+│       ├── api/               # Axios client (auto token refresh, API_BASE_URL) & endpoints
+│       ├── components/        # Layout (SSE listener), NotificationBell, WaveLoader, UserProfileMenu, ThemeSlideToggle, StatusBadge, RecommendationBadge, ForecastChart
 │       ├── pages/             # LoginPage, VerifyEmailPage, DashboardPage, ProductsPage, PricesPage, ForecastsPage, PurchaseOrdersPage, AdminPage, AccountSettingsPage
 │       ├── store/             # Zustand stores (authStore.js, uiStore.js, erpStore.js, toastStore.js)
+│       ├── utils/             # notificationSound.js (Web Audio synthesized chime & mute state)
 │       ├── App.jsx
 │       ├── main.jsx
 │       └── index.css          # Tailwind CSS v4 + DaisyUI v5 plugin + liquid glass, waveform & hybrid clay-glass tokens
 ├── backend/                   # Node.js + Express.js + JavaScript ESM + Mongoose ERP backend
 │   ├── tests/
-│   │   ├── unit.test.js       # Vitest unit tests (ObjectId, availability, cache, pagination, CSV)
-│   │   └── api.test.js        # Supertest integration tests (OpenAPI, auth, email verification, Admin approvals, RBAC, Atlas, profile/delete, audit CSV export)
+│   │   ├── unit.test.js       # Vitest unit tests (5 tests: ObjectId, availability, cache, pagination, CSV)
+│   │   └── api.test.js        # Supertest + SSE integration tests (12 tests: OpenAPI, auth, Admin approvals/reopen, RBAC, Atlas, notifications/alerts, SSE stream, PO restock)
 │   ├── package.json
 │   └── src/
-│       ├── config/            # env, db (Mongoose + ACID tx), logger, mailer, mlClient, openapi
+│       ├── config/            # env, db (Mongoose + ACID tx), logger, mailer (shared deliverEmail), mlClient, openapi
 │       ├── constants/         # enums.js
-│       ├── middleware/        # auth, rbac, validate, requestContext, rateLimit, errorHandler
-│       ├── models/            # Mongoose schemas & indexes (User, RefreshToken, EmailVerificationToken, Supplier, Product, InventoryItem, InventoryMovement, PurchaseOrder, PriceHistory, PriceForecast, AuditLog, MlModelRegistry)
-│       ├── seed/              # seed.js & syncIndexes.js
+│       ├── middleware/        # auth (incl. authenticateStream), rbac, validate, requestContext, rateLimit, errorHandler
+│       ├── models/            # Mongoose schemas & indexes (14 collections: User, RefreshToken, EmailVerificationToken, Supplier, Product, InventoryItem, InventoryMovement, PurchaseOrder, PriceHistory, PriceForecast, AuditLog, MlModelRegistry, Notification, PriceAlert)
+│       ├── seed/              # defaultAdmin.js (ensureDefaultAdmin), seed.js & syncIndexes.js
 │       ├── modules/
-│       │   ├── auth/          # register, verify-email, resend-verification, login, refresh rotation, logout, change-password, me (GET/PATCH/DELETE), users, approve/reject, users/role
+│       │   ├── auth/          # register, verify-email, resend-verification, login, refresh rotation, logout, change-password, me (GET/PATCH/DELETE), users, approve/reject/reopen, users/role
+│       │   ├── notifications/ # real-time SSE stream (notificationBroker.js), per-user inbox CRUD, price alerts CRUD & evaluator
 │       │   ├── suppliers/     # supplier CRUD & details
 │       │   ├── products/      # catalog CRUD, filters, search, sorting, pagination
 │       │   ├── purchase-orders/ # DRAFT -> APPROVED -> RECEIVED (ACID restock) / CANCELLED workflows
@@ -117,6 +119,8 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
 - `price_forecasts`: `_id`, `productId`, `horizonDays`, `targetDate`, `predictedPrice`, `lowerBound`, `upperBound`, `modelName`, `modelVersion`, `mape`, `recommendation` (`BUY_NOW` | `WAIT` | `HOLD`), `createdAt` (indexes `{ productId: 1, targetDate: 1 }`, `{ productId: 1, horizonDays: 1, targetDate: 1 }`)
 - `ml_model_registry`: `_id`, `productId` (unique), `productName`, `status` (`TRAINED` | `FALLBACK`), `modelName`, `modelVersion`, `artifactPath`, `metrics` (`mae`, `rmse`, `mape`, `directionalAccuracy`, `baselineMape`, `sampleCount`), `trainedAt`, `createdAt`, `updatedAt`
 - `audit_logs`: `_id`, `userId` (nullable), `action`, `entityType`, `entityId`, `metadataJson`, `createdAt` (indexes `{ entityType: 1, createdAt: -1 }`, `{ userId: 1, createdAt: -1 }`, `{ action: 1, createdAt: -1 }`)
+- `notifications`: `_id`, `userId`, `type` (`PRICE_TARGET_REACHED` | `LOWEST_PRICE_REACHED` | `ADMIN_ROLE_APPLICATION` | `LOW_STOCK_ALERT` | `PO_STATUS_UPDATE` | `SYSTEM`), `title`, `message`, `severity`, `isRead`, `readAt`, `link`, `metadataJson`, `createdAt`, `updatedAt` (indexes `{ userId: 1, isRead: 1, createdAt: -1 }`, `{ userId: 1, createdAt: -1 }`)
+- `price_alerts`: `_id`, `userId`, `productId`, `supplierId` (nullable), `alertType` (`TARGET_PRICE` | `LOWEST_RATE`), `direction`, `targetPrice`, `isActive`, `notifyEmail`, `lastTriggeredAt`, `lastTriggeredPrice`, `createdAt`, `updatedAt` (indexes `{ productId: 1, isActive: 1 }`, `{ userId: 1, productId: 1, alertType: 1, createdAt: -1 }`)
 
 ---
 
@@ -152,8 +156,14 @@ Normalized collections in `backend/src/models/` with unique, compound, text, and
   - `DELETE /api/v1/auth/me` (permanently delete own account with `confirmText: "DELETE"`)
   - `GET /api/v1/auth/users` (`ADMIN`)
   - `POST /api/v1/auth/users/:id/approve` (`ADMIN` — approves pending `MANAGER`/`ADMIN` registration and dispatches Gmail verification link)
-  - `POST /api/v1/auth/users/:id/reject` (`ADMIN` — rejects pending elevated role application)
-  - `PATCH /api/v1/auth/users/:id/role` (`ADMIN` — updates another user's role; self-role changes blocked with `403`)
+  - `POST /api/v1/auth/users/:id/reject` (`ADMIN` — rejects pending elevated role application & locks role selection)
+  - `POST /api/v1/auth/users/:id/reopen` (`ADMIN` — reopens a rejected application back to `PENDING` so role selection unlocks)
+  - `PATCH /api/v1/auth/users/:id/role` (`ADMIN` — updates another user's role; self-role changes blocked with `403`, rejected accounts blocked with `400` until reopened)
+- **Real-Time Notifications & Price Alerts:**
+  - `GET /api/v1/notifications/stream` (SSE real-time push stream accepting Bearer header or `?token=`)
+  - `GET /api/v1/notifications` (per-user inbox list + unread count; backfills any pending admin role applications)
+  - `PATCH /api/v1/notifications/read-all`, `PATCH /api/v1/notifications/:id/read`, `DELETE /api/v1/notifications/:id`
+  - `GET /api/v1/notifications/alerts`, `POST /api/v1/notifications/alerts` (`TARGET_PRICE` / `LOWEST_RATE`), `PATCH /api/v1/notifications/alerts/:id`, `DELETE /api/v1/notifications/alerts/:id`
 - **Suppliers:**
   - `GET /api/v1/suppliers`
   - `GET /api/v1/suppliers/:id`
@@ -233,6 +243,10 @@ ML_SERVICE_TIMEOUT_MS=15000
 ML_SERVICE_API_KEY=""
 CORS_ORIGIN="http://localhost:5173"
 FRONTEND_URL="http://localhost:5173"
+APP_BASE_URL="http://localhost:5173"
+DEFAULT_ADMIN_NAME="PulseERP Admin"
+DEFAULT_ADMIN_EMAIL="admin@gmail.com"
+DEFAULT_ADMIN_PASSWORD="Admin@123"
 SMTP_HOST="smtp.gmail.com"
 SMTP_PORT=465
 SMTP_USER="your_sender@gmail.com"
@@ -254,7 +268,9 @@ VITE_API_BASE_URL="http://localhost:5000/api/v1"
 ## 10. Conventions & Demo Credentials
 - Keep code modular, clean, and easy to explain during project reviews and viva.
 - Whenever adding or modifying backend endpoints, update Zod schemas, services, OpenAPI spec (`backend/src/config/openapi.js`), backend tests (`backend/tests/`), and the frontend API client (`frontend/src/api/endpoints.js`) consistently.
-- **Seeded Demo Accounts:**
+- **Default Bootstrap Admin (auto-created on server startup if no active approved admin exists):**
+  - `ADMIN`: `admin@gmail.com` / `Admin@123` (customizable via `DEFAULT_ADMIN_EMAIL` / `DEFAULT_ADMIN_PASSWORD`)
+- **Full Seed Script (`npm run seed`) Accounts:**
   - `ADMIN`: `admin@erp.local` / `Admin@123`
   - `MANAGER`: `manager@erp.local` / `Manager@123`
   - `VIEWER`: `viewer@erp.local` / `Viewer@123`

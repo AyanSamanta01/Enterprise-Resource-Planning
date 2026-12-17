@@ -41,3 +41,22 @@ export const PurchaseOrderStatus = Object.freeze({
   RECEIVED: 'RECEIVED',
   CANCELLED: 'CANCELLED',
 });
+
+export const PriceAlertType = Object.freeze({
+  TARGET_PRICE: 'TARGET_PRICE',
+  LOWEST_RATE: 'LOWEST_RATE',
+});
+
+export const PriceAlertDirection = Object.freeze({
+  BELOW: 'BELOW',
+  ABOVE: 'ABOVE',
+});
+
+export const NotificationType = Object.freeze({
+  PRICE_TARGET_REACHED: 'PRICE_TARGET_REACHED',
+  LOWEST_PRICE_REACHED: 'LOWEST_PRICE_REACHED',
+  ADMIN_ROLE_APPLICATION: 'ADMIN_ROLE_APPLICATION',
+  LOW_STOCK_ALERT: 'LOW_STOCK_ALERT',
+  PO_STATUS_UPDATE: 'PO_STATUS_UPDATE',
+  SYSTEM: 'SYSTEM',
+});

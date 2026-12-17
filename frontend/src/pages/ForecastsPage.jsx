@@ -129,8 +129,8 @@ export function ForecastsPage() {
                 </option>))}
             </select>
 
-            <div className="join">
-              {[7, 14, 30].map((h) => (<button key={h} onClick={() => setHorizonDays(h)} className={`btn btn-sm join-item font-semibold ${horizonDays === h ? 'btn-primary' : 'btn-outline border-primary/40'}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              {[7, 14, 30].map((h) => (<button key={h} onClick={() => setHorizonDays(h)} className={`btn btn-sm font-semibold ${horizonDays === h ? 'btn-primary' : 'btn-outline border-primary/40'}`}>
                   {h} Days
                 </button>))}
             </div>

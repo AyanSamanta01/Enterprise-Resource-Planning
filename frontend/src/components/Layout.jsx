@@ -1,9 +1,14 @@
-import { Activity, BarChart3, Bell, Box, IndianRupee, Lock, LogOut, Settings, ShieldCheck, ShoppingCart, TrendingUp } from 'lucide-react';
+import { Activity, BarChart3, Box, IndianRupee, Lock, LogOut, Settings, ShieldCheck, ShoppingCart, TrendingUp } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { API_BASE_URL, TOKEN_STORAGE_KEY } from '../api/client';
+import { erpApi } from '../api/endpoints';
 import { useAuthStore } from '../store/authStore';
 import { useErpStore } from '../store/erpStore';
 import { useToastStore } from '../store/toastStore';
+import { useUiStore } from '../store/uiStore';
+import { unlockNotificationAudio } from '../utils/notificationSound';
+import { NotificationBell } from './NotificationBell';
 import { UserProfileMenu } from './UserProfileMenu';
 
 const NAV_ITEMS = [
@@ -21,7 +26,12 @@ export function Layout() {
     const logout = useAuthStore((s) => s.logout);
     const pendingApprovalsCount = useErpStore((s) => s.pendingApprovalsCount);
     const fetchPendingApprovals = useErpStore((s) => s.fetchPendingApprovals);
+    const fetchNotifications = useErpStore((s) => s.fetchNotifications);
+    const receiveRealtimeNotification = useErpStore((s) => s.receiveRealtimeNotification);
+    const markNotificationRead = useErpStore((s) => s.markNotificationRead);
+    const setSelectedProductId = useUiStore((s) => s.setSelectedProductId);
     const showNotification = useToastStore((s) => s.showNotification);
+    const clearNotification = useToastStore((s) => s.clearNotification);
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const location = useLocation();
     const navigate = useNavigate();
@@ -32,6 +42,119 @@ export function Layout() {
             fetchPendingApprovals();
         }
     }, [user?.role, location.pathname, fetchPendingApprovals]);
+
+    useEffect(() => {
+        fetchNotifications();
+    }, [location.pathname, fetchNotifications]);
+
+    // Real-time Server-Sent Events (SSE) subscription for instant alerts & notifications
+    useEffect(() => {
+        if (!user?.id)
+            return undefined;
+
+        let es = null;
+        let reconnectTimer = null;
+        let cancelled = false;
+        let retryDelayMs = 1500;
+
+        function connectStream() {
+            if (cancelled)
+                return;
+            const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+            if (!token)
+                return;
+
+            const streamUrl = `${API_BASE_URL}/notifications/stream?token=${encodeURIComponent(token)}`;
+            es = new EventSource(streamUrl);
+
+            es.addEventListener('connected', () => {
+                retryDelayMs = 1500;
+            });
+
+            es.addEventListener('notification', (event) => {
+                try {
+                    const notif = JSON.parse(event.data);
+                    const added = receiveRealtimeNotification(notif);
+                    if (!added)
+                        return;
+
+                    const isAlertVariant = notif.type === 'ADMIN_ROLE_APPLICATION' || notif.type === 'LOW_STOCK_ALERT';
+                    showNotification({
+                        variant: isAlertVariant ? 'warning' : 'success',
+                        title: notif.title,
+                        message: notif.message,
+                        durationMs: 5500,
+                        actionLabel: notif.link ? 'View' : undefined,
+                        onAction: notif.link
+                            ? () => {
+                                markNotificationRead(notif.id);
+                                if (notif.metadata?.productId) {
+                                    setSelectedProductId(notif.metadata.productId);
+                                }
+                                clearNotification();
+                                navigate(notif.link);
+                            }
+                            : undefined,
+                    });
+
+                    if (notif.type === 'ADMIN_ROLE_APPLICATION') {
+                        fetchPendingApprovals();
+                    }
+                }
+                catch {
+                    // Ignore malformed SSE payload
+                }
+            });
+
+            es.onerror = () => {
+                if (es) {
+                    es.close();
+                    es = null;
+                }
+                if (cancelled)
+                    return;
+
+                const waitMs = retryDelayMs;
+                retryDelayMs = Math.min(15000, retryDelayMs * 2);
+                reconnectTimer = window.setTimeout(async () => {
+                    if (cancelled)
+                        return;
+                    // Refresh access token if expired via apiClient interceptor before reconnecting
+                    await erpApi.me().catch(() => {});
+                    connectStream();
+                }, waitMs);
+            };
+        }
+
+        connectStream();
+
+        return () => {
+            cancelled = true;
+            if (reconnectTimer)
+                window.clearTimeout(reconnectTimer);
+            if (es)
+                es.close();
+        };
+    }, [
+        user?.id,
+        receiveRealtimeNotification,
+        showNotification,
+        clearNotification,
+        markNotificationRead,
+        setSelectedProductId,
+        navigate,
+        fetchPendingApprovals,
+    ]);
+
+    useEffect(() => {
+        const handleUnlock = () => unlockNotificationAudio();
+        window.addEventListener('pointerdown', handleUnlock, { once: true });
+        window.addEventListener('keydown', handleUnlock, { once: true });
+        return () => {
+            window.removeEventListener('pointerdown', handleUnlock);
+            window.removeEventListener('keydown', handleUnlock);
+        };
+    }, []);
 
     useEffect(() => {
         if (!sidebarOpen) {
@@ -98,18 +221,7 @@ export function Layout() {
         </div>
 
         <div className="flex items-center gap-2.5">
-          {user?.role === 'ADMIN' && pendingApprovalsCount > 0 && (
-            <button
-              type="button"
-              onClick={() => navigate('/admin')}
-              title={`${pendingApprovalsCount} pending role application(s)`}
-              className="btn btn-sm gap-1.5 rounded-2xl border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
-            >
-              <Bell className="h-4 w-4 animate-pulse text-amber-300" />
-              <span className="hidden text-xs font-semibold sm:inline">Pending</span>
-              <span className="badge badge-warning badge-xs font-bold">{pendingApprovalsCount}</span>
-            </button>
-          )}
+          <NotificationBell />
           <UserProfileMenu />
         </div>
         <div key={location.pathname} className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] overflow-hidden" aria-hidden="true">

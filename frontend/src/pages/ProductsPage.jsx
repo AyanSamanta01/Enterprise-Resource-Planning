@@ -249,7 +249,7 @@ export function ProductsPage() {
                 <th>Availability</th>
                 <th>Latest Price</th>
                 <th>ML Signal</th>
-                <th className="text-right">Actions</th>
+                <th className="text-left">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -292,15 +292,15 @@ export function ProductsPage() {
                     <td>
                       <RecommendationBadge recommendation={p.latestRecommendation}/>
                     </td>
-                    <td className="text-right">
-                      <div className="join">
-                        {canEdit && (<button onClick={() => openMovementModal(p)} title="Adjust Stock" className="btn btn-outline btn-xs join-item">
+                    <td className="text-left">
+                      <div className="inline-flex items-center justify-start gap-1.5">
+                        {canEdit && (<button onClick={() => openMovementModal(p)} title="Adjust Stock" className="btn btn-outline btn-xs">
                             <ArrowRightLeft className="h-3.5 w-3.5"/>
                           </button>)}
-                        <button onClick={() => openLedger(p)} title="Movement Ledger" className="btn btn-outline btn-xs join-item">
+                        <button onClick={() => openLedger(p)} title="Movement Ledger" className="btn btn-outline btn-xs">
                           <History className="h-3.5 w-3.5"/>
                         </button>
-                        {isAdmin && (<button onClick={() => handleDelete(p)} title="Delete Product" className="btn btn-outline btn-error btn-xs join-item">
+                        {isAdmin && (<button onClick={() => handleDelete(p)} title="Delete Product" className="btn btn-outline btn-error btn-xs">
                             <Trash2 className="h-3.5 w-3.5"/>
                           </button>)}
                       </div>
@@ -315,11 +315,11 @@ export function ProductsPage() {
         <span>
           Page {page} of {totalPages}
         </span>
-        <div className="join">
-          <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="btn btn-outline btn-xs join-item">
+        <div className="flex items-center gap-1.5">
+          <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="btn btn-outline btn-xs">
             Previous
           </button>
-          <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="btn btn-outline btn-xs join-item">
+          <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="btn btn-outline btn-xs">
             Next
           </button>
         </div>

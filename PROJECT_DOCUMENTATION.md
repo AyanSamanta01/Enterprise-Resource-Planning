@@ -34,7 +34,7 @@ Conventional inventory apps only answer *"How many units are in the warehouse to
 |---|---|---|
 | **Different Products** | `Product` catalog (`products/` module, `ProductsPage`) | Manage SKUs, categories, units, reorder levels, safety stock targets, search, filter, and sort across diverse commodities (Metals, Polymers, Construction, Electronics, etc.). |
 | **Availability of Products** | `InventoryItem` + `InventoryMovement` + `availability.js` | Deterministic `IN_STOCK` / `LOW_STOCK` / `OUT_OF_STOCK` computation per product across suppliers, atomic restocks/issues/reservations inside MongoDB ACID transactions, and scheduled low-stock scans. |
-| **Market Price of Products** | `PriceHistory` (`prices/` module, `PricesPage`) | Single & bulk (`<= 500` records) market price ingestion, historical price trends (`30D`/`60D`/`90D`/`180D`), vendor quote comparison, and Best Quote ranking. |
+| **Market Price of Products** | `PriceHistory` + `PriceAlert` + `Notification` (`prices/` & `notifications/`, `PricesPage`, `NotificationBell`) | Single & bulk (`<= 500` records) market price ingestion, historical price trends (`30D`/`60D`/`90D`/`180D`), Best Quote ranking, and **real-time per-user Target Price & Lowest Historical Rate alerts** pushed over SSE + Web Audio chime + Gmail. |
 | **Predicting Future Price of Product** | `ml-service/` + `MlModelRegistry` + `PriceForecast` (`ForecastsPage`) | Automated multi-model training, walk-forward validation (`MAE`, `RMSE`, `MAPE`, `Directional Accuracy`), multi-horizon forecasting (`7`/`14`/`30` days), confidence bands, and `BUY_NOW`/`WAIT`/`HOLD` recommendations. |
 
 > **Important Clarification (Products vs. Stocks):** Inventory/stock tracking in PulseERP is **product-centric**—not generic financial or warehouse-only stockkeeping. Every stock record (`InventoryItem`), price point (`PriceHistory`), vendor comparison, and ML forecast (`PriceForecast`, `MlModelRegistry`) is bound to a `Product` (`productId`) so users can evaluate **availability + market price + future price trajectory together for any product**.
@@ -43,9 +43,9 @@ Conventional inventory apps only answer *"How many units are in the warehouse to
 
 ## 3. System Objectives
 
-1. Provide a **role-aware web workspace** (`ADMIN`, `MANAGER`, `VIEWER`) with secure registration, Gmail verification, Admin approval gating for elevated roles (`MANAGER`/`ADMIN`), self-service account management, and RBAC enforcement.
+1. Provide a **role-aware web workspace** (`ADMIN`, `MANAGER`, `VIEWER`) with automatic default Admin bootstrap (`admin@gmail.com`), secure registration, Gmail verification, Admin approval gating for elevated roles (`MANAGER`/`ADMIN`), rejected-case role locking until explicitly reopened, self-service account management, and RBAC enforcement.
 2. Track **real-time availability** of products across multiple suppliers with transactional stock movements and reservations using MongoDB Replica Set ACID transactions.
-3. Maintain **historical market price intelligence** with interactive trend visualizations and multi-vendor price/reliability comparisons.
+3. Maintain **historical market price intelligence & real-time alerts** with interactive trend visualizations, multi-vendor price/reliability comparisons, and SSE-driven personal Target Price / Lowest Rate notifications (with synthesized Web Audio chime & optional Gmail delivery) routed strictly to each alert creator.
 4. Deliver an **automated Machine Learning forecasting engine** that avoids data leakage, benchmarks candidate algorithms against a Naive baseline, persists trained `.joblib` artifacts alongside MongoDB metrics, and degrades gracefully via deterministic statistical fallbacks if a product has sparse history (`< 35` daily points) or if the ML service is offline.
 5. Maintain full **enterprise auditability** with structured request tracing (`X-Request-Id`), persistent `audit_logs`, and date-ranged CSV exports (`Date to Date`, `1 Month`, `3 Months`, `6 Months`).
 
@@ -59,7 +59,7 @@ The system separates UI presentation, ERP business transactions, and numerical M
 flowchart LR
     U["Browser User (ADMIN / MANAGER / VIEWER)"] --> FE["React 19 + Vite Frontend (Tailwind v4 + DaisyUI v5 + Zustand + Recharts)"]
     FE -->|"REST JSON + JWT Bearer Token (/api/v1)"| BE["Node.js + Express.js Backend (JavaScript ESM + Mongoose ODM + Zod + Cron)"]
-    BE -->|"ACID Transactions + Queries + Model Registry"| DB[("MongoDB Atlas Cloud (12 Collections + Indexes)")]
+    BE -->|"ACID Transactions + Queries + Model Registry"| DB[("MongoDB Atlas Cloud (14 Collections + Indexes)")]
     BE -->|"HTTP POST /train & /predict (Retry + Timeout + Fallback)"| ML["Python 3.12 FastAPI ML Service (scikit-learn + pandas + joblib)"]
     ML -->|"Save & Load .joblib + .meta.json"| ART[("ml-service/artifacts/")]
     BE -->|"24h Verification Links"| MAIL["Gmail Delivery (Apps Script Webhook / SMTP)"]
@@ -69,8 +69,8 @@ flowchart LR
 
 | Layer | Technologies Used | Key Responsibilities |
 |---|---|---|
-| **Frontend (`frontend/`)** | React 19 (JavaScript `.jsx`/`.js`), Vite 7, Tailwind CSS v4, DaisyUI v5, Zustand, React Hook Form + Zod, Recharts, Axios, Lucide Icons | Liquid Glass auth (`LoginPage`, `VerifyEmailPage`), Hybrid Claymorphism + Frosted Glassmorphism ERP shell (`.erp-clay-shell`), Dark (`night`) & Light (`corporate`) themes, `WaveLoader` transitions, `PurchaseOrdersPage`, Live ML Accuracy/Drift Monitor, interactive charts, role-gated views |
-| **Backend (`backend/`)** | Node.js (ESM), Express.js, Mongoose ODM, MongoDB Atlas, `bcryptjs`, `jsonwebtoken`, Zod, `node-cron`, `compression`, `helmet`, `express-rate-limit`, Vitest + Supertest | Auth & refresh token rotation, Admin approval workflow, Gmail verification, RBAC middleware, ACID transactions (`PurchaseOrder` goods receipt & inventory), live forecast drift evaluation (`/forecasts/:productId/accuracy`), TTL cache, OpenAPI 3.0.3 spec, CSV exports (`inventory.csv`, `forecasts.csv`, `audit-logs/export.csv`) |
+| **Frontend (`frontend/`)** | React 19 (JavaScript `.jsx`/`.js`), Vite 7, Tailwind CSS v4, DaisyUI v5, Zustand, React Hook Form + Zod, Recharts, Axios, Lucide Icons, Web Audio API | Liquid Glass auth (`LoginPage`, `VerifyEmailPage`), Hybrid Claymorphism + Frosted Glassmorphism ERP shell (`.erp-clay-shell` + opaque `.clay-popover`), live `EventSource` SSE `NotificationBell` + audio chime toggle, `PricesPage` personal alert rules, `WaveLoader` transitions, `PurchaseOrdersPage`, Live ML Accuracy/Drift Monitor, interactive charts, role-gated views |
+| **Backend (`backend/`)** | Node.js (ESM), Express.js, Mongoose ODM, MongoDB Atlas, `bcryptjs`, `jsonwebtoken`, Zod, `node-cron`, `compression`, `helmet`, `express-rate-limit`, Vitest + Supertest | Default Admin startup bootstrap, auth & refresh token rotation, Admin approval & rejected-case reopen (`POST /users/:id/reopen`), real-time SSE broker (`notificationBroker.js`), personal price-alert evaluator, Gmail verification & alert emails, RBAC middleware, ACID transactions, live forecast drift evaluation, TTL cache, OpenAPI 3.0.3 spec, CSV exports |
 | **ML Service (`ml-service/` — v2.0.0)** | Python 3.12, FastAPI, Pydantic v2, `scikit-learn`, `pandas`, `numpy`, `joblib`, optional `lightgbm` | Causal daily resampling, `31` engineered features, `TimeSeriesSplit` cross-validation, top-2 ensemble blending, drift-residual training, asymmetric `P10`/`P90` quantile intervals, procurement signals, optional `X-Internal-API-Key` guard, `unittest` suite |
 
 ---
@@ -128,7 +128,10 @@ sequenceDiagram
 erDiagram
     USERS ||--o{ REFRESH_TOKENS : owns
     USERS ||--o{ EMAIL_VERIFICATION_TOKENS : verifies
+    USERS ||--o{ NOTIFICATIONS : receives
+    USERS ||--o{ PRICE_ALERTS : configures
     USERS ||--o{ AUDIT_LOGS : triggers
+    PRODUCTS ||--o{ PRICE_ALERTS : watched_by
     PRODUCTS ||--o{ INVENTORY_ITEMS : stocked_via
     SUPPLIERS ||--o{ INVENTORY_ITEMS : supplies
     PRODUCTS ||--o{ INVENTORY_MOVEMENTS : tracks
@@ -157,6 +160,8 @@ erDiagram
 | `price_forecasts` | `productId`, `horizonDays`, `targetDate`, `predictedPrice`, `lowerBound`, `upperBound`, `modelName`, `modelVersion`, `mape`, `recommendation` | `{ productId: 1, targetDate: 1 }`, `{ productId: 1, horizonDays: 1, targetDate: 1 }` |
 | `ml_model_registry` | `productId`, `productName`, `status`, `modelName`, `modelVersion`, `artifactPath`, `metrics`, `trainedAt` | Unique `productId` |
 | `audit_logs` | `userId`, `action`, `entityType`, `entityId`, `metadataJson`, `createdAt` | `{ entityType: 1, createdAt: -1 }`, `{ userId: 1, createdAt: -1 }`, `{ action: 1, createdAt: -1 }` |
+| `notifications` | `userId`, `type`, `title`, `message`, `severity`, `isRead`, `readAt`, `link`, `metadataJson` | `{ userId: 1, isRead: 1, createdAt: -1 }`, `{ userId: 1, createdAt: -1 }` |
+| `price_alerts` | `userId`, `productId`, `supplierId`, `alertType`, `direction`, `targetPrice`, `isActive`, `notifyEmail`, `lastTriggeredAt`, `lastTriggeredPrice` | `{ productId: 1, isActive: 1 }`, `{ userId: 1, productId: 1, alertType: 1, createdAt: -1 }` |
 
 ---
 
@@ -211,17 +216,18 @@ erDiagram
 | Create/Edit Products & Suppliers; Record Stock Movements/Reservations | Yes | Yes | No (`403`) |
 | Log Market Prices & Trigger ML Training / Forecast Generation | Yes | Yes | No (`403`) |
 | Access **System & Audit** UI Page & Export Audit Trail CSV | Yes | Locked in UI (API allowed) | No (`403` + UI Lock) |
-| Approve / Decline `MANAGER` & `ADMIN` Registrations | Yes | No | No |
+| Approve / Decline / Reopen `MANAGER` & `ADMIN` Registrations (Rejected Roles Locked) | Yes | No | No |
+| Configure Personal Target Price / Lowest-Rate Alerts & Top Navbar Notification Bell | Yes | Yes | Yes |
 | Manage Other Users' Roles (Own `ADMIN` Role Locked) | Yes | No | No |
 | Self-Service Profile, Address, DOB, Password & Account Deletion | Yes | Yes | Yes |
 
 ### 8.2 Verification & Automated Test Suite
 * **Backend Unit & Integration Tests (`cd backend; npm test`):**
   * `tests/unit.test.js`: `5` unit tests (ObjectId validation, availability thresholds, cache TTL/invalidation, pagination metadata, CSV escaping).
-  * `tests/api.test.js`: `11` integration tests against live MongoDB Atlas (CORS preflight, OpenAPI 3.0.3 spec, 401/400/404 handling, RBAC 403 enforcement, refresh token rotation, ACID inventory movements/reservations, prices/forecasts/CSV reports, Admin approval workflow & self-role lock, profile update/account deletion, date-ranged Audit CSV export, Purchase Order `DRAFT -> APPROVED -> RECEIVED` ACID restock lifecycle, and live Forecast Accuracy/Drift evaluation).
+  * `tests/api.test.js`: `12` integration tests (`17` total passing) against live MongoDB Atlas (CORS preflight, OpenAPI 3.0.3 spec, 401/400/404 handling, RBAC 403 enforcement, refresh token rotation, ACID inventory movements/reservations, prices/forecasts/CSV reports, Admin approval + reject-lock + reopen workflow & self-role lock, profile update/account deletion, date-ranged Audit CSV export, Purchase Order `DRAFT -> APPROVED -> RECEIVED` ACID restock lifecycle, live Forecast Accuracy/Drift evaluation, per-user Target Price / Lowest Rate alerts, and live `/api/v1/notifications/stream` SSE delivery).
 * **Python ML Service Tests (`cd ml-service; python -m unittest discover -s tests -v`):**
   * `tests/test_ml_service.py`: `4` unit tests verifying causal resampling & 31-feature engineering without NaNs/leakage, sparse fallback (<35 samples), v2.0.0 ensemble + quantile regressor training with monotonic `P10 <= P50 <= P90` prediction bands, and `X-Internal-API-Key` validation.
-* **Frontend Production Build (`cd frontend; npm run build`):** Verified zero bundle errors across Vite 7 + React 19 production builds.
+* **Frontend Production Build (`cd frontend; npm run build`):** Verified zero bundle errors across Vite 7 + React 19 production builds (`2208` modules transformed).
 
 ---
 

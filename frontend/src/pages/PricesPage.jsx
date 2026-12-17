@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Award, Plus, ShoppingCart } from 'lucide-react';
+import { Award, BellRing, Mail, Plus, ShoppingCart, Target, Trash2, TrendingDown } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, } from 'recharts';
 import { z } from 'zod';
 import { extractErrorMessage } from '../api/client';
@@ -11,6 +11,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { WaveLoader } from '../components/WaveLoader';
 import { useAuthRoles } from '../store/authStore';
 import { useErpStore } from '../store/erpStore';
+import { useToastStore } from '../store/toastStore';
 import { useUiStore } from '../store/uiStore';
 
 const logPriceSchema = z.object({
@@ -22,11 +23,16 @@ const logPriceSchema = z.object({
 export function PricesPage() {
     const { canEdit } = useAuthRoles();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const products = useErpStore((s) => s.catalogProducts);
     const suppliers = useErpStore((s) => s.suppliers);
+    const priceAlerts = useErpStore((s) => s.priceAlerts);
     const fetchCatalogProducts = useErpStore((s) => s.fetchCatalogProducts);
     const fetchSuppliers = useErpStore((s) => s.fetchSuppliers);
+    const fetchPriceAlerts = useErpStore((s) => s.fetchPriceAlerts);
+    const fetchNotifications = useErpStore((s) => s.fetchNotifications);
     const invalidateDashboard = useErpStore((s) => s.invalidateDashboard);
+    const showToast = useToastStore((s) => s.showNotification);
 
     const selectedProductId = useUiStore((s) => s.selectedProductId);
     const setSelectedProductId = useUiStore((s) => s.setSelectedProductId);
@@ -39,6 +45,14 @@ export function PricesPage() {
     const [bestVendorId, setBestVendorId] = useState(null);
 
     const [showLogModal, setShowLogModal] = useState(false);
+    const [showAlertModal, setShowAlertModal] = useState(false);
+    const [showAllUserAlerts, setShowAllUserAlerts] = useState(false);
+    const [alertType, setAlertType] = useState('TARGET_PRICE');
+    const [alertDirection, setAlertDirection] = useState('BELOW');
+    const [alertTargetPrice, setAlertTargetPrice] = useState('');
+    const [alertSupplierId, setAlertSupplierId] = useState('');
+    const [alertNotifyEmail, setAlertNotifyEmail] = useState(true);
+    const [savingAlert, setSavingAlert] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
@@ -50,6 +64,13 @@ export function PricesPage() {
             sourceType: 'MANUAL_ENTRY',
         },
     });
+
+    useEffect(() => {
+        const paramProductId = searchParams.get('productId');
+        if (paramProductId && paramProductId !== selectedProductId) {
+            setSelectedProductId(paramProductId);
+        }
+    }, [searchParams, selectedProductId, setSelectedProductId]);
 
     useEffect(() => {
         Promise.all([fetchCatalogProducts(), fetchSuppliers()])
@@ -66,6 +87,10 @@ export function PricesPage() {
             setLoading(false);
         });
     }, [fetchCatalogProducts, fetchSuppliers, selectedProductId, setSelectedProductId]);
+
+    useEffect(() => {
+        fetchPriceAlerts(showAllUserAlerts ? undefined : (selectedProductId || undefined));
+    }, [fetchPriceAlerts, selectedProductId, showAllUserAlerts]);
 
     const loadPriceData = useCallback(async () => {
         if (!selectedProductId)
@@ -105,10 +130,108 @@ export function PricesPage() {
             setShowLogModal(false);
             priceForm.reset({ price: undefined, supplierId: '', sourceType: 'MANUAL_ENTRY' });
             invalidateDashboard();
-            await loadPriceData();
+            await Promise.all([
+                loadPriceData(),
+                fetchPriceAlerts(showAllUserAlerts ? undefined : selectedProductId),
+                fetchNotifications(),
+            ]);
+            const recentlyAlerted = Date.now() - useErpStore.getState().lastRealtimeAlertAt < 2500;
+            if (!recentlyAlerted) {
+                showToast({
+                    variant: 'success',
+                    title: 'Market Price Logged',
+                    message: `Recorded ₹${values.price.toLocaleString('en-IN')}. Active user alerts have been evaluated.`,
+                    durationMs: 3500,
+                });
+            }
         }
         catch (err) {
             alert(extractErrorMessage(err));
+        }
+    }
+
+    function openAlertModal() {
+        setAlertType('TARGET_PRICE');
+        setAlertDirection('BELOW');
+        const suggested = analytics?.currentPrice
+            ? Number((analytics.currentPrice * 0.97).toFixed(2))
+            : '';
+        setAlertTargetPrice(suggested ? String(suggested) : '');
+        setAlertSupplierId('');
+        setAlertNotifyEmail(true);
+        setShowAlertModal(true);
+    }
+
+    async function handleCreateAlertSubmit(e) {
+        e.preventDefault();
+        if (!selectedProductId)
+            return;
+        const parsedTarget = alertType === 'TARGET_PRICE' ? Number(alertTargetPrice) : null;
+        if (alertType === 'TARGET_PRICE' && (!parsedTarget || parsedTarget <= 0)) {
+            showToast({
+                variant: 'error',
+                title: 'Invalid Target Price',
+                message: 'Please enter a positive target price.',
+                durationMs: 3500,
+            });
+            return;
+        }
+        setSavingAlert(true);
+        try {
+            const res = await erpApi.createPriceAlert({
+                productId: selectedProductId,
+                supplierId: alertSupplierId || null,
+                alertType,
+                direction: alertDirection,
+                targetPrice: parsedTarget,
+                notifyEmail: alertNotifyEmail,
+            });
+            setShowAlertModal(false);
+            await Promise.all([
+                fetchPriceAlerts(showAllUserAlerts ? undefined : selectedProductId),
+                fetchNotifications(),
+            ]);
+            showToast({
+                variant: res.triggeredImmediately ? 'success' : 'info',
+                title: res.triggeredImmediately ? 'Target Already Reached!' : 'Price Alert Armed',
+                message: res.triggeredImmediately
+                    ? 'Current market rate already meets your target. A notification was added to your bell inbox.'
+                    : alertType === 'LOWEST_RATE'
+                        ? 'You will be notified in your top navbar & Gmail when this SKU hits a lowest rate.'
+                        : `You will be notified when the price ${alertDirection === 'ABOVE' ? 'reaches or exceeds' : 'drops to or below'} ₹${parsedTarget.toLocaleString('en-IN')}.`,
+                durationMs: 4500,
+            });
+        }
+        catch (err) {
+            showToast({
+                variant: 'error',
+                title: 'Could Not Save Alert',
+                message: extractErrorMessage(err),
+                durationMs: 4000,
+            });
+        }
+        finally {
+            setSavingAlert(false);
+        }
+    }
+
+    async function handleToggleAlert(alertItem) {
+        try {
+            await erpApi.updatePriceAlert(alertItem.id, { isActive: !alertItem.isActive });
+            await fetchPriceAlerts(showAllUserAlerts ? undefined : selectedProductId);
+        }
+        catch (err) {
+            showToast({ variant: 'error', title: 'Update Failed', message: extractErrorMessage(err) });
+        }
+    }
+
+    async function handleDeleteAlert(alertId) {
+        try {
+            await erpApi.deletePriceAlert(alertId);
+            await fetchPriceAlerts(showAllUserAlerts ? undefined : selectedProductId);
+        }
+        catch (err) {
+            showToast({ variant: 'error', title: 'Delete Failed', message: extractErrorMessage(err) });
         }
     }
 
@@ -128,10 +251,16 @@ export function PricesPage() {
             Compare vendor quotes, monitor historical fluctuations, and log live market prices
           </p>
         </div>
-        {canEdit && selectedProductId && (<button onClick={() => setShowLogModal(true)} className="btn btn-primary btn-sm gap-1.5">
-            <Plus className="h-3.5 w-3.5"/>
-            Log Market Price
-          </button>)}
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedProductId && (<button type="button" onClick={openAlertModal} className="btn btn-outline border-primary/45 btn-sm gap-1.5">
+              <BellRing className="h-3.5 w-3.5 text-primary"/>
+              Set Price Alert
+            </button>)}
+          {canEdit && selectedProductId && (<button onClick={() => setShowLogModal(true)} className="btn btn-primary btn-sm gap-1.5">
+              <Plus className="h-3.5 w-3.5"/>
+              Log Market Price
+            </button>)}
+        </div>
       </div>
 
       <div className="card border border-primary/30 bg-base-200 p-4 ring-1 ring-primary/15">
@@ -141,8 +270,8 @@ export function PricesPage() {
                 {p.name} ({p.sku})
               </option>))}
           </select>
-          <div className="join">
-            {[30, 60, 90, 180].map((d) => (<button key={d} onClick={() => setDays(d)} className={`btn btn-sm join-item font-semibold ${days === d ? 'btn-primary' : 'btn-outline border-primary/40'}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            {[30, 60, 90, 180].map((d) => (<button key={d} onClick={() => setDays(d)} className={`btn btn-sm font-semibold ${days === d ? 'btn-primary' : 'btn-outline border-primary/40'}`}>
                 {d}D
               </button>))}
           </div>
@@ -285,7 +414,172 @@ export function PricesPage() {
           </div>
         </div>
       </div>
+      <div id="price-alerts" className="card border border-base-content/10 bg-base-200 shadow">
+        <div className="card-body p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="card-title text-sm">
+                <BellRing className="h-4 w-4 text-primary"/>
+                My Target Price &amp; Lowest-Rate Alerts
+              </h2>
+              <p className="text-xs opacity-65">
+                Notifications go only to you when a tracked SKU hits your target rate or reaches its lowest price
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button type="button" onClick={() => setShowAllUserAlerts(false)} className={`btn btn-xs ${!showAllUserAlerts ? 'btn-primary' : 'btn-outline border-primary/35'}`}>
+                  This Product
+                </button>
+                <button type="button" onClick={() => setShowAllUserAlerts(true)} className={`btn btn-xs ${showAllUserAlerts ? 'btn-primary' : 'btn-outline border-primary/35'}`}>
+                  All My Alerts
+                </button>
+              </div>
+              {selectedProductId && (<button type="button" onClick={openAlertModal} className="btn btn-primary btn-xs gap-1">
+                  <Plus className="h-3.5 w-3.5"/>
+                  New Alert
+                </button>)}
+            </div>
+          </div>
+
+          {priceAlerts.length === 0 ? (<div className="clay-surface rounded-xl p-5 text-center">
+              <p className="text-xs font-semibold opacity-80">
+                No personal price alerts configured {showAllUserAlerts ? 'yet' : `for ${selectedProduct?.name ?? 'this product'}`}.
+              </p>
+              <p className="mt-1 text-[11px] opacity-60">
+                Click &ldquo;Set Price Alert&rdquo; to get notified instantly when prices reach your target value or hit a new low.
+              </p>
+            </div>) : (<div className="overflow-x-auto">
+              <table className="table table-zebra table-sm">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Alert Rule</th>
+                    <th>Supplier Scope</th>
+                    <th>Delivery</th>
+                    <th>Status</th>
+                    <th className="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {priceAlerts.map((a) => (<tr key={a.id}>
+                      <td className="font-semibold">
+                        <div>{a.product?.name ?? 'Product'}</div>
+                        <div className="text-[11px] font-normal opacity-60">{a.product?.sku}</div>
+                      </td>
+                      <td>
+                        {a.alertType === 'LOWEST_RATE' ? (<span className="badge badge-info badge-soft badge-sm gap-1 font-semibold">
+                            <TrendingDown className="h-3 w-3"/> Lowest Rate
+                          </span>) : (<span className="badge badge-success badge-soft badge-sm gap-1 font-semibold">
+                            <Target className="h-3 w-3"/> {a.direction === 'ABOVE' ? '≥' : '≤'} ₹{a.targetPrice?.toLocaleString('en-IN')}
+                          </span>)}
+                      </td>
+                      <td className="text-xs opacity-75">
+                        {a.supplier?.name ?? 'Any / Market Index'}
+                      </td>
+                      <td className="text-xs">
+                        <span className="inline-flex items-center gap-1 opacity-80">
+                          <BellRing className="h-3 w-3 text-primary"/> Bell
+                          {a.notifyEmail && (<>
+                              {' + '}
+                              <Mail className="h-3 w-3 text-sky-400"/> Email
+                            </>)}
+                        </span>
+                      </td>
+                      <td>
+                        <button type="button" onClick={() => handleToggleAlert(a)} className={`badge badge-sm font-semibold cursor-pointer ${a.isActive ? 'badge-success text-white' : 'badge-ghost opacity-65'}`}>
+                          {a.isActive ? 'Active' : 'Paused'}
+                        </button>
+                        {a.lastTriggeredPrice !== null && (<div className="mt-0.5 text-[10px] opacity-60">
+                            Last hit: ₹{a.lastTriggeredPrice.toLocaleString('en-IN')}
+                          </div>)}
+                      </td>
+                      <td className="text-right">
+                        <button type="button" aria-label="Delete alert" onClick={() => handleDeleteAlert(a.id)} className="btn btn-ghost btn-xs text-error">
+                          <Trash2 className="h-3.5 w-3.5"/>
+                        </button>
+                      </td>
+                    </tr>))}
+                </tbody>
+              </table>
+            </div>)}
+        </div>
+      </div>
       </>)}
+
+      {showAlertModal && (<dialog className="modal modal-open">
+          <div className="modal-box border border-base-content/15 bg-base-200">
+            <h3 className="text-lg font-bold flex items-center gap-2">
+              <BellRing className="h-4 w-4 text-primary"/>
+              Set Personal Price Alert
+            </h3>
+            <p className="mt-1 text-xs opacity-70">
+              {selectedProduct?.name} ({selectedProduct?.sku})
+              {analytics?.currentPrice !== null && analytics?.currentPrice !== undefined && (<> · Current: <strong>₹{analytics.currentPrice.toLocaleString('en-IN')}</strong></>)}
+              {analytics?.minPrice !== null && analytics?.minPrice !== undefined && (<> · {days}D Low: <strong>₹{analytics.minPrice.toLocaleString('en-IN')}</strong></>)}
+            </p>
+            <form onSubmit={handleCreateAlertSubmit} className="mt-4 space-y-3">
+              <fieldset className="fieldset">
+                <legend className="fieldset-legend text-xs">Alert Condition</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => setAlertType('TARGET_PRICE')} className={`btn btn-sm justify-start gap-2 ${alertType === 'TARGET_PRICE' ? 'btn-primary' : 'btn-outline border-base-content/20'}`}>
+                    <Target className="h-3.5 w-3.5"/>
+                    Target Price
+                  </button>
+                  <button type="button" onClick={() => setAlertType('LOWEST_RATE')} className={`btn btn-sm justify-start gap-2 ${alertType === 'LOWEST_RATE' ? 'btn-primary' : 'btn-outline border-base-content/20'}`}>
+                    <TrendingDown className="h-3.5 w-3.5"/>
+                    Lowest Rate
+                  </button>
+                </div>
+              </fieldset>
+
+              {alertType === 'TARGET_PRICE' ? (<div className="grid gap-3 sm:grid-cols-2">
+                  <fieldset className="fieldset">
+                    <legend className="fieldset-legend text-xs">Trigger When Price</legend>
+                    <select value={alertDirection} onChange={(e) => setAlertDirection(e.target.value)} className="select select-bordered select-sm w-full">
+                      <option value="BELOW">Drops to or below (≤)</option>
+                      <option value="ABOVE">Rises to or above (≥)</option>
+                    </select>
+                  </fieldset>
+                  <fieldset className="fieldset">
+                    <legend className="fieldset-legend text-xs">
+                      Interested / Target Price (₹/{selectedProduct?.unit})
+                    </legend>
+                    <input type="number" step="any" min="0.01" required value={alertTargetPrice} onChange={(e) => setAlertTargetPrice(e.target.value)} placeholder="e.g. 56000" className="input input-bordered input-sm w-full"/>
+                  </fieldset>
+                </div>) : (<div className="alert alert-info alert-soft text-xs py-2.5">
+                  <span>
+                    Automatically notifies <strong>only you</strong> whenever a newly recorded price matches or beats the historical lowest rate for this product.
+                  </span>
+                </div>)}
+
+              <fieldset className="fieldset">
+                <legend className="fieldset-legend text-xs">Supplier Scope (Optional)</legend>
+                <select value={alertSupplierId} onChange={(e) => setAlertSupplierId(e.target.value)} className="select select-bordered select-sm w-full">
+                  <option value="">Any Supplier / Market Index</option>
+                  {suppliers.map((s) => (<option key={s.id} value={s.id}>
+                      {s.name} ({s.region})
+                    </option>))}
+                </select>
+              </fieldset>
+
+              <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-xs font-medium">
+                <input type="checkbox" checked={alertNotifyEmail} onChange={(e) => setAlertNotifyEmail(e.target.checked)} className="checkbox checkbox-primary checkbox-xs"/>
+                <span>Also notify me via email (Gmail) in addition to Top Navbar Bell</span>
+              </label>
+
+              <div className="modal-action">
+                <button type="button" onClick={() => setShowAlertModal(false)} className="btn btn-ghost btn-sm">
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingAlert} className="btn btn-primary btn-sm">
+                  {savingAlert ? 'Saving...' : 'Save Price Alert'}
+                </button>
+              </div>
+            </form>
+          </div>
+          <div className="modal-backdrop" onClick={() => setShowAlertModal(false)}/>
+        </dialog>)}
 
       {showLogModal && (<dialog className="modal modal-open">
           <div className="modal-box border border-base-content/15 bg-base-200">

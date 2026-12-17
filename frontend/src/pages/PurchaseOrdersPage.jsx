@@ -273,14 +273,14 @@ export function PurchaseOrdersPage() {
 
       <div className="card border border-primary/25 bg-base-200 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="join">
+          <div className="flex flex-wrap items-center gap-2">
             {[
                 { value: '', label: 'All' },
                 { value: 'DRAFT', label: 'Draft' },
                 { value: 'APPROVED', label: 'Approved' },
                 { value: 'RECEIVED', label: 'Received' },
                 { value: 'CANCELLED', label: 'Cancelled' },
-            ].map((tab) => (<button key={tab.label} type="button" onClick={() => setStatusFilter(tab.value)} className={`btn btn-sm join-item font-semibold ${statusFilter === tab.value ? 'btn-primary' : 'btn-outline border-primary/35'}`}>
+            ].map((tab) => (<button key={tab.label} type="button" onClick={() => setStatusFilter(tab.value)} className={`btn btn-sm font-semibold ${statusFilter === tab.value ? 'btn-primary' : 'btn-outline border-primary/35'}`}>
                 {tab.label}
               </button>))}
           </div>

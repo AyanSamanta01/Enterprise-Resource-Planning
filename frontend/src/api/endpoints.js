@@ -76,6 +76,11 @@ export const erpApi = {
         return res.data.data;
     },
 
+    async reopenUserApplication(id) {
+        const res = await apiClient.post(`/auth/users/${id}/reopen`);
+        return res.data.data;
+    },
+
     // Suppliers
     async listSuppliers() {
         const res = await apiClient.get('/suppliers');
@@ -248,6 +253,49 @@ export const erpApi = {
     async downloadCsv(type) {
         const res = await apiClient.get(`/reports/${type}.csv`, { responseType: 'blob' });
         triggerCsvDownload(res.data, `${type}-report.csv`);
+    },
+
+    // Notifications & Price Alerts
+    async listNotifications(params = {}) {
+        const res = await apiClient.get('/notifications', { params });
+        return res.data.data;
+    },
+
+    async markNotificationRead(id) {
+        const res = await apiClient.patch(`/notifications/${id}/read`);
+        return res.data.data;
+    },
+
+    async markAllNotificationsRead() {
+        const res = await apiClient.patch('/notifications/read-all');
+        return res.data.data;
+    },
+
+    async deleteNotification(id) {
+        const res = await apiClient.delete(`/notifications/${id}`);
+        return res.data.data;
+    },
+
+    async listPriceAlerts(productId) {
+        const res = await apiClient.get('/notifications/alerts', {
+            params: productId ? { productId } : undefined,
+        });
+        return res.data.data;
+    },
+
+    async createPriceAlert(payload) {
+        const res = await apiClient.post('/notifications/alerts', payload);
+        return res.data.data;
+    },
+
+    async updatePriceAlert(id, payload) {
+        const res = await apiClient.patch(`/notifications/alerts/${id}`, payload);
+        return res.data.data;
+    },
+
+    async deletePriceAlert(id) {
+        const res = await apiClient.delete(`/notifications/alerts/${id}`);
+        return res.data.data;
     },
 };
 

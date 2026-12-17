@@ -7,7 +7,7 @@ function resolveApiBaseUrl() {
     return raw.endsWith('/api/v1') ? raw : `${raw}/api/v1`;
 }
 
-const API_BASE_URL = resolveApiBaseUrl();
+export const API_BASE_URL = resolveApiBaseUrl();
 
 export const TOKEN_STORAGE_KEY = 'erp_access_token';
 export const REFRESH_STORAGE_KEY = 'erp_refresh_token';

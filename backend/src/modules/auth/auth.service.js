@@ -6,9 +6,12 @@ import { env } from '../../config/env.js';
 import { sendWelcomeVerificationEmail } from '../../config/mailer.js';
 import { AuditLogModel } from '../../models/AuditLog.js';
 import { EmailVerificationTokenModel } from '../../models/EmailVerificationToken.js';
+import { NotificationModel } from '../../models/Notification.js';
+import { PriceAlertModel } from '../../models/PriceAlert.js';
 import { RefreshTokenModel } from '../../models/RefreshToken.js';
 import { UserModel } from '../../models/User.js';
-import { ApprovalStatus, Role } from '../../constants/enums.js';
+import { ApprovalStatus, NotificationType, Role } from '../../constants/enums.js';
+import { notificationsService } from '../notifications/notifications.service.js';
 import { ApiError } from '../../utils/ApiError.js';
 
 const BCRYPT_ROUNDS = 10;
@@ -119,6 +122,15 @@ export const authService = {
         });
 
         if (requiresApproval) {
+            notificationsService.notifyAdmins({
+                type: NotificationType.ADMIN_ROLE_APPLICATION,
+                title: `Role Approval Requested (${createdUser.role})`,
+                message: `${createdUser.name} (${createdUser.email}) applied for ${createdUser.role} access. Review in System & Audit.`,
+                severity: 'warning',
+                link: '/admin',
+                metadata: { applicantId: createdUser.id, role: createdUser.role, email: createdUser.email },
+            }).catch(() => {});
+
             return {
                 user: createdUser,
                 verificationRequired: true,
@@ -527,6 +539,16 @@ export const authService = {
                 },
             ], { session });
 
+            await NotificationModel.updateMany(
+                {
+                    type: NotificationType.ADMIN_ROLE_APPLICATION,
+                    'metadataJson.applicantId': String(targetId),
+                    isRead: false,
+                },
+                { $set: { isRead: true, readAt: now } },
+                { session }
+            );
+
             return {
                 id: String(target._id),
                 name: target.name,
@@ -586,6 +608,16 @@ export const authService = {
                 },
             ], { session });
 
+            await NotificationModel.updateMany(
+                {
+                    type: NotificationType.ADMIN_ROLE_APPLICATION,
+                    'metadataJson.applicantId': String(targetId),
+                    isRead: false,
+                },
+                { $set: { isRead: true, readAt: new Date() } },
+                { session }
+            );
+
             return {
                 id: String(target._id),
                 name: target.name,
@@ -598,11 +630,71 @@ export const authService = {
         });
     },
 
+    async reopenUserApplication(targetId, actorId) {
+        const reopened = await runInTransaction(async (session) => {
+            const target = await UserModel.findById(targetId).session(session);
+            if (!target) {
+                throw ApiError.notFound('User not found');
+            }
+            if (target.approvalStatus !== ApprovalStatus.REJECTED) {
+                throw ApiError.badRequest('Only rejected applications can be reopened');
+            }
+
+            target.approvalStatus = ApprovalStatus.PENDING;
+            target.isActive = false;
+            await target.save({ session });
+
+            await AuditLogModel.create([
+                {
+                    userId: actorId,
+                    action: 'ROLE_APPLICATION_REOPENED',
+                    entityType: 'User',
+                    entityId: targetId,
+                    metadataJson: {
+                        email: target.email,
+                        name: target.name,
+                        role: target.role,
+                    },
+                },
+            ], { session });
+
+            return {
+                id: String(target._id),
+                name: target.name,
+                email: target.email,
+                role: target.role,
+                approvalStatus: target.approvalStatus,
+                isActive: target.isActive,
+                isEmailVerified: target.isEmailVerified,
+                createdAt: target.createdAt,
+            };
+        });
+
+        notificationsService.notifyAdmins({
+            type: NotificationType.ADMIN_ROLE_APPLICATION,
+            title: `Rejected Case Reopened (${reopened.role})`,
+            message: `${reopened.name} (${reopened.email}) case reopened. You can now select a role and approve in System & Audit.`,
+            severity: 'warning',
+            link: '/admin',
+            metadata: { applicantId: reopened.id, role: reopened.role, email: reopened.email },
+        }).catch(() => {});
+
+        return reopened;
+    },
+
     async updateUserRole(targetId, actorId, role, isActive) {
         if (String(targetId) === String(actorId)) {
             throw ApiError.forbidden('You cannot change your own role or deactivate your own account.');
         }
         return runInTransaction(async (session) => {
+            const existing = await UserModel.findById(targetId).session(session).lean();
+            if (!existing) {
+                throw ApiError.notFound('User not found');
+            }
+            if (existing.approvalStatus === ApprovalStatus.REJECTED) {
+                throw ApiError.badRequest('This rejected application is locked. Reopen the case first before selecting a role.');
+            }
+
             const updated = await UserModel.findByIdAndUpdate(targetId, {
                 $set: {
                     role,
@@ -692,6 +784,8 @@ export const authService = {
 
             await RefreshTokenModel.deleteMany({ userId: user._id }, { session });
             await EmailVerificationTokenModel.deleteMany({ userId: user._id }, { session });
+            await NotificationModel.deleteMany({ userId: user._id }, { session });
+            await PriceAlertModel.deleteMany({ userId: user._id }, { session });
             await AuditLogModel.create([
                 {
                     userId: null,

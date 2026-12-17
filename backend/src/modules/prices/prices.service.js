@@ -1,9 +1,11 @@
 import { runInTransaction } from '../../config/db.js';
+import { logger } from '../../config/logger.js';
 import { AuditLogModel } from '../../models/AuditLog.js';
 import { InventoryItemModel } from '../../models/InventoryItem.js';
 import { PriceHistoryModel } from '../../models/PriceHistory.js';
 import { ProductModel } from '../../models/Product.js';
 import { SupplierModel } from '../../models/Supplier.js';
+import { notificationsService } from '../notifications/notifications.service.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { cache } from '../../utils/cache.js';
 
@@ -20,6 +22,21 @@ export const pricesService = {
                 if (!supplierDoc)
                     throw ApiError.notFound('Supplier not found');
             }
+
+            const [globalMinDoc, supplierMinDoc] = await Promise.all([
+                PriceHistoryModel.findOne({ productId: input.productId })
+                    .sort({ price: 1 })
+                    .select('price')
+                    .session(session)
+                    .lean(),
+                input.supplierId
+                    ? PriceHistoryModel.findOne({ productId: input.productId, supplierId: input.supplierId })
+                        .sort({ price: 1 })
+                        .select('price')
+                        .session(session)
+                        .lean()
+                    : Promise.resolve(null),
+            ]);
 
             const [created] = await PriceHistoryModel.create([
                 {
@@ -65,12 +82,36 @@ export const pricesService = {
                 supplier: supplierDoc
                     ? { id: String(supplierDoc._id), name: supplierDoc.name }
                     : null,
+                _alertMeta: {
+                    previousGlobalMin: globalMinDoc?.price ?? null,
+                    previousSupplierMin: supplierMinDoc?.price ?? null,
+                },
             };
         });
 
         cache.invalidatePrefix('prices:');
         cache.invalidatePrefix('dashboard:');
-        return entry;
+
+        const { _alertMeta, ...publicEntry } = entry;
+        try {
+            await notificationsService.evaluatePriceAlertsForEntries([{
+                productId: publicEntry.productId,
+                supplierId: publicEntry.supplierId,
+                supplierName: publicEntry.supplier?.name ?? null,
+                price: publicEntry.price,
+                currency: publicEntry.currency,
+                previousGlobalMin: _alertMeta?.previousGlobalMin ?? null,
+                previousSupplierMin: _alertMeta?.previousSupplierMin ?? null,
+            }]);
+        }
+        catch (err) {
+            logger.warn('Price alert evaluation failed after recordPrice', {
+                productId: publicEntry.productId,
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+
+        return publicEntry;
     },
 
     async bulkIngest(entries, actorId) {
@@ -97,6 +138,26 @@ export const pricesService = {
                 throw ApiError.badRequest('One or more supplierId values do not exist');
             }
 
+            const existingMinRows = await PriceHistoryModel.find({ productId: { $in: productIds } })
+                .select('productId supplierId price')
+                .session(session)
+                .lean();
+
+            const globalMinMap = new Map();
+            const supplierMinMap = new Map();
+            for (const row of existingMinRows) {
+                const pid = String(row.productId);
+                const prevG = globalMinMap.get(pid);
+                if (prevG === undefined || row.price < prevG)
+                    globalMinMap.set(pid, row.price);
+                if (row.supplierId) {
+                    const key = `${pid}:${String(row.supplierId)}`;
+                    const prevS = supplierMinMap.get(key);
+                    if (prevS === undefined || row.price < prevS)
+                        supplierMinMap.set(key, row.price);
+                }
+            }
+
             const docs = await PriceHistoryModel.insertMany(entries.map((e) => ({
                 productId: e.productId,
                 supplierId: e.supplierId ?? null,
@@ -116,12 +177,38 @@ export const pricesService = {
                 },
             ], { session });
 
-            return { insertedCount: docs.length };
+            return {
+                insertedCount: docs.length,
+                _alertEntries: entries.map((e) => {
+                    const pid = String(e.productId);
+                    const sid = e.supplierId ? String(e.supplierId) : null;
+                    return {
+                        productId: pid,
+                        supplierId: sid,
+                        price: Number(e.price.toFixed(2)),
+                        currency: e.currency.toUpperCase(),
+                        previousGlobalMin: globalMinMap.get(pid) ?? null,
+                        previousSupplierMin: sid ? (supplierMinMap.get(`${pid}:${sid}`) ?? null) : null,
+                    };
+                }),
+            };
         });
 
         cache.invalidatePrefix('prices:');
         cache.invalidatePrefix('dashboard:');
-        return result;
+
+        try {
+            if (result._alertEntries?.length) {
+                await notificationsService.evaluatePriceAlertsForEntries(result._alertEntries);
+            }
+        }
+        catch (err) {
+            logger.warn('Price alert evaluation failed after bulkIngest', {
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+
+        return { insertedCount: result.insertedCount };
     },
 
     async getHistory(productId, days, supplierId) {

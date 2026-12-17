@@ -306,6 +306,15 @@
     -webkit-backdrop-filter: blur(10px) saturate(125%);
     box-shadow: var(--clay-shadow-sm);
   }
+
+  .clay-popover {
+    background: var(--clay-control-bg);
+    background-color: var(--clay-control-bg);
+    color: var(--clay-control-text);
+    border: 1px solid var(--clay-control-border);
+    border-radius: 0.85rem;
+    box-shadow: var(--clay-shadow);
+  }
 }
 
 .erp-clay-shell .modal {

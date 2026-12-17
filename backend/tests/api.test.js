@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
+import http from 'http';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -8,6 +9,8 @@ import { env } from '../src/config/env.js';
 import { EmailVerificationTokenModel } from '../src/models/EmailVerificationToken.js';
 import { InventoryItemModel } from '../src/models/InventoryItem.js';
 import { InventoryMovementModel } from '../src/models/InventoryMovement.js';
+import { NotificationModel } from '../src/models/Notification.js';
+import { PriceAlertModel } from '../src/models/PriceAlert.js';
 import { PriceForecastModel } from '../src/models/PriceForecast.js';
 import { PriceHistoryModel } from '../src/models/PriceHistory.js';
 import { ProductModel } from '../src/models/Product.js';
@@ -104,6 +107,8 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
 
         afterAll(async () => {
             if (testUserIds.length > 0) {
+                await NotificationModel.deleteMany({ userId: { $in: testUserIds } });
+                await PriceAlertModel.deleteMany({ userId: { $in: testUserIds } });
                 await RefreshTokenModel.deleteMany({ userId: { $in: testUserIds } });
                 await UserModel.deleteMany({ _id: { $in: testUserIds } });
             }
@@ -396,6 +401,32 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
                 expect(adminLogin.status).toBe(200);
                 const adminHeader = { Authorization: `Bearer ${adminLogin.body.data.tokens.accessToken}` };
 
+                // Admin rejects first -> role selection becomes locked (400) -> Reopen -> role unlocked -> approve
+                const rejectRes = await request(app)
+                    .post(`/api/v1/auth/users/${createdId}/reject`)
+                    .set(adminHeader);
+                expect(rejectRes.status).toBe(200);
+                expect(rejectRes.body.data.approvalStatus).toBe('REJECTED');
+
+                const lockedRoleRes = await request(app)
+                    .patch(`/api/v1/auth/users/${createdId}/role`)
+                    .set(adminHeader)
+                    .send({ role: 'VIEWER' });
+                expect(lockedRoleRes.status).toBe(400);
+
+                const reopenRes = await request(app)
+                    .post(`/api/v1/auth/users/${createdId}/reopen`)
+                    .set(adminHeader);
+                expect(reopenRes.status).toBe(200);
+                expect(reopenRes.body.data.approvalStatus).toBe('PENDING');
+
+                const roleAfterReopenRes = await request(app)
+                    .patch(`/api/v1/auth/users/${createdId}/role`)
+                    .set(adminHeader)
+                    .send({ role: 'VIEWER' });
+                expect(roleAfterReopenRes.status).toBe(200);
+                expect(roleAfterReopenRes.body.data.role).toBe('VIEWER');
+
                 const approveRes = await request(app)
                     .post(`/api/v1/auth/users/${createdId}/approve`)
                     .set(adminHeader);
@@ -631,6 +662,173 @@ describe('ERP Backend API Integration (Express + Mongoose)', () => {
                 }
                 if (supplierId)
                     await SupplierModel.deleteOne({ _id: supplierId });
+            }
+        }, 20000);
+
+        it('delivers targeted price-target & lowest-rate notifications only to the user who configured the alert', async () => {
+            const [adminLogin, viewerLogin] = await Promise.all([
+                request(app).post('/api/v1/auth/login').send({ email: adminEmail, password: adminPass }),
+                request(app).post('/api/v1/auth/login').send({ email: viewerEmail, password: viewerPass }),
+            ]);
+            expect(adminLogin.status).toBe(200);
+            expect(viewerLogin.status).toBe(200);
+            const adminToken = adminLogin.body.data.tokens.accessToken;
+            const viewerToken = viewerLogin.body.data.tokens.accessToken;
+            const adminHeader = { Authorization: `Bearer ${adminToken}` };
+            const viewerHeader = { Authorization: `Bearer ${viewerToken}` };
+
+            const unique = Date.now();
+            let productId = '';
+            const sseServer = http.createServer(app);
+            await new Promise((resolve) => sseServer.listen(0, '127.0.0.1', resolve));
+            const serverPort = sseServer.address().port;
+            const sseController = new AbortController();
+            let sseText = '';
+            let pumpPromise = Promise.resolve();
+
+            try {
+                // Open real-time SSE notification stream as VIEWER
+                const sseRes = await fetch(
+                    `http://127.0.0.1:${serverPort}/api/v1/notifications/stream?token=${encodeURIComponent(viewerToken)}`,
+                    { signal: sseController.signal }
+                );
+                expect(sseRes.status).toBe(200);
+                expect(sseRes.headers.get('content-type')).toContain('text/event-stream');
+
+                const sseReader = sseRes.body.getReader();
+                const decoder = new TextDecoder();
+                pumpPromise = (async () => {
+                    try {
+                        while (true) {
+                            const { value, done } = await sseReader.read();
+                            if (done)
+                                break;
+                            sseText += decoder.decode(value, { stream: true });
+                        }
+                    }
+                    catch {
+                        // Stream aborted in cleanup
+                    }
+                })();
+
+                const prodRes = await request(app)
+                    .post('/api/v1/products')
+                    .set(adminHeader)
+                    .send({
+                    sku: `ALT-SKU-${unique}`,
+                    name: `Alert Test Copper ${unique}`,
+                    category: 'Metals',
+                    unit: 'kg',
+                    reorderLevel: 10,
+                    targetSafetyStock: 50,
+                });
+                expect(prodRes.status).toBe(201);
+                productId = prodRes.body.data.id;
+
+                // Seed baseline price of 900
+                const basePriceRes = await request(app)
+                    .post('/api/v1/prices')
+                    .set(adminHeader)
+                    .send({ productId, price: 900, sourceType: 'MARKET_SURVEY' });
+                expect(basePriceRes.status).toBe(201);
+
+                // Viewer configures TARGET_PRICE <= 850 and LOWEST_RATE alert
+                const targetAlertRes = await request(app)
+                    .post('/api/v1/notifications/alerts')
+                    .set(viewerHeader)
+                    .send({
+                    productId,
+                    alertType: 'TARGET_PRICE',
+                    direction: 'BELOW',
+                    targetPrice: 850,
+                    notifyEmail: false,
+                });
+                expect(targetAlertRes.status).toBe(201);
+                expect(targetAlertRes.body.data.triggeredImmediately).toBe(false);
+
+                const lowestAlertRes = await request(app)
+                    .post('/api/v1/notifications/alerts')
+                    .set(viewerHeader)
+                    .send({
+                    productId,
+                    alertType: 'LOWEST_RATE',
+                    notifyEmail: false,
+                });
+                expect(lowestAlertRes.status).toBe(201);
+
+                // Price goes up to 920 -> zero alerts should fire
+                await request(app)
+                    .post('/api/v1/prices')
+                    .set(adminHeader)
+                    .send({ productId, price: 920, sourceType: 'MARKET_SURVEY' });
+
+                const beforeHit = await request(app)
+                    .get('/api/v1/notifications')
+                    .set(viewerHeader);
+                expect(beforeHit.status).toBe(200);
+                expect(beforeHit.body.data.unreadCount).toBe(0);
+
+                // Price drops to 800 -> hits BOTH target <= 850 and lowest rate (< 900) for VIEWER only
+                const dipPriceRes = await request(app)
+                    .post('/api/v1/prices')
+                    .set(adminHeader)
+                    .send({ productId, price: 800, sourceType: 'MARKET_SURVEY' });
+                expect(dipPriceRes.status).toBe(201);
+
+                // Verify real-time SSE stream received both alert notifications immediately
+                for (let i = 0; i < 20 && (!sseText.includes('PRICE_TARGET_REACHED') || !sseText.includes('LOWEST_PRICE_REACHED')); i += 1) {
+                    await new Promise((r) => setTimeout(r, 50));
+                }
+                expect(sseText).toContain('event: connected');
+                expect(sseText).toContain('event: notification');
+                expect(sseText).toContain('PRICE_TARGET_REACHED');
+                expect(sseText).toContain('LOWEST_PRICE_REACHED');
+
+                const viewerNotifRes = await request(app)
+                    .get('/api/v1/notifications')
+                    .set(viewerHeader);
+                expect(viewerNotifRes.status).toBe(200);
+                expect(viewerNotifRes.body.data.unreadCount).toBe(2);
+                const types = viewerNotifRes.body.data.items.map((n) => n.type).sort();
+                expect(types).toEqual(['LOWEST_PRICE_REACHED', 'PRICE_TARGET_REACHED']);
+
+                // Admin (who did NOT set any alert) must not receive viewer's personal price alert
+                const adminNotifRes = await request(app)
+                    .get('/api/v1/notifications')
+                    .set(adminHeader);
+                expect(adminNotifRes.status).toBe(200);
+                const leakedToAdmin = adminNotifRes.body.data.items.filter(
+                    (n) => n.metadata?.productId === productId
+                );
+                expect(leakedToAdmin.length).toBe(0);
+
+                // Mark one read, then mark remaining read
+                const firstNotifId = viewerNotifRes.body.data.items[0].id;
+                const markOneRes = await request(app)
+                    .patch(`/api/v1/notifications/${firstNotifId}/read`)
+                    .set(viewerHeader);
+                expect(markOneRes.status).toBe(200);
+                expect(markOneRes.body.data.isRead).toBe(true);
+
+                const markAllRes = await request(app)
+                    .patch('/api/v1/notifications/read-all')
+                    .set(viewerHeader);
+                expect(markAllRes.status).toBe(200);
+                expect(markAllRes.body.data.markedCount).toBe(1);
+            }
+            finally {
+                sseController.abort();
+                sseServer.closeAllConnections?.();
+                await new Promise((resolve) => sseServer.close(resolve));
+                await pumpPromise.catch(() => {});
+                if (productId) {
+                    await PriceAlertModel.deleteMany({ productId });
+                    await PriceHistoryModel.deleteMany({ productId });
+                    await ProductModel.deleteOne({ _id: productId });
+                }
+                if (testUserIds.length > 0) {
+                    await NotificationModel.deleteMany({ userId: { $in: testUserIds } });
+                }
             }
         }, 20000);
     });

@@ -14,6 +14,7 @@ import { authRoutes } from './modules/auth/auth.routes.js';
 import { dashboardRoutes } from './modules/dashboard/dashboard.routes.js';
 import { forecastsRoutes } from './modules/forecasts/forecasts.routes.js';
 import { inventoryRoutes } from './modules/inventory/inventory.routes.js';
+import { notificationsRoutes } from './modules/notifications/notifications.routes.js';
 import { pricesRoutes } from './modules/prices/prices.routes.js';
 import { productsRoutes } from './modules/products/products.routes.js';
 import { purchaseOrdersRoutes } from './modules/purchase-orders/purchaseOrders.routes.js';
@@ -47,7 +48,14 @@ export function createApp() {
         },
         credentials: true,
     }));
-    app.use(compression());
+    app.use(compression({
+        filter(req, res) {
+            if (req.path === '/api/v1/notifications/stream') {
+                return false;
+            }
+            return compression.filter(req, res);
+        },
+    }));
     app.use(express.json({ limit: '2mb' }));
     app.use(requestContext);
 
@@ -105,6 +113,7 @@ export function createApp() {
     app.use('/api/v1/dashboard', dashboardRoutes);
     app.use('/api/v1/audit-logs', auditRoutes);
     app.use('/api/v1/reports', reportsRoutes);
+    app.use('/api/v1/notifications', notificationsRoutes);
 
     app.use((req, _res, next) => {
         next(ApiError.notFound(`Route not found: ${req.method} ${req.originalUrl}`));
