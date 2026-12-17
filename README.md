@@ -96,7 +96,7 @@ Frontend runs at `http://localhost:5173`.
 
 | Role | Email | Password | Permissions |
 |---|---|---|---|
-| `ADMIN` | `admin@erp.local` | `Admin@123` | Full access, product deletion, elevated registration approvals & case reopen, user role management, audit export |
+| `ADMIN` | `admin@gmail.com` | `Admin@123` | Full access, product deletion, elevated registration approvals & case reopen, user role management, audit export |
 
 ---
 
